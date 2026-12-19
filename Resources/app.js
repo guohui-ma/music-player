@@ -127,7 +127,10 @@
     activeLyricIndex: -1,
     lyricsOverlayOpen: false,
     lastSyncTimestamp: 0,
-    rafId: null
+    rafId: null,
+    targetLyricScrollTop: null,
+    lastRafTime: 0,
+    manualScrollUntil: 0
   };
 
   // DOM Elements
@@ -540,11 +543,12 @@
             time: t,
             endTime: t + 3.5,
             text: plainText,
+            hasWordTiming: words.length > 0,
             chars: words.length > 0 ? words : null
           });
         });
       } else if (!/^\[(ti|ar|al|by|offset):/i.test(line)) {
-        parsed.push({ time: null, endTime: null, text: plainText, chars: null });
+        parsed.push({ time: null, endTime: null, text: plainText, hasWordTiming: false, chars: null });
       }
     }
 
@@ -554,16 +558,8 @@
         const cur = parsed[i];
         if (cur.time === null) continue;
         const next = parsed[i + 1];
-        const maxDur = Math.max(0.8, Math.min(6.0, (next && next.time !== null ? next.time - cur.time : 4.0) * 0.92));
-        cur.endTime = cur.time + maxDur;
-        if (!cur.chars) {
-          const arr = Array.from(cur.text);
-          const step = maxDur / Math.max(1, arr.length);
-          cur.chars = arr.map((ch, idx) => ({
-            char: ch,
-            time: cur.time + idx * step
-          }));
-        }
+        const nextTime = (next && next.time !== null) ? next.time : cur.time + 4.0;
+        cur.endTime = nextTime;
       }
     }
     return parsed;
@@ -579,10 +575,13 @@
     }
 
     amLyricsScroll.innerHTML = state.parsedLyrics.map((item, idx) => {
-      const charSpans = (item.chars || Array.from(item.text).map((c) => ({ char: c })))
-        .map((c) => `<span class="am-char">${escapeHtml(c.char)}</span>`)
-        .join('');
-      return `<div class="am-line" data-lyric-idx="${idx}">${charSpans}</div>`;
+      if (item.hasWordTiming && item.chars) {
+        const charSpans = item.chars
+          .map((c) => `<span class="am-char">${escapeHtml(c.char)}</span>`)
+          .join('');
+        return `<div class="am-line word-sync" data-lyric-idx="${idx}">${charSpans}</div>`;
+      }
+      return `<div class="am-line" data-lyric-idx="${idx}">${escapeHtml(item.text)}</div>`;
     }).join('');
 
     amLyricsScroll.querySelectorAll('.am-line').forEach((el) => {
@@ -590,6 +589,7 @@
         const idx = parseInt(el.getAttribute('data-lyric-idx'), 10);
         const item = state.parsedLyrics[idx];
         if (item && item.time !== null) {
+          state.manualScrollUntil = 0;
           seekTo(item.time);
         }
       });
@@ -602,7 +602,7 @@
 
     let activeIdx = -1;
     for (let i = 0; i < state.parsedLyrics.length; i++) {
-      if (state.parsedLyrics[i].time <= currentTime + 0.08) {
+      if (state.parsedLyrics[i].time <= currentTime + 0.03) {
         activeIdx = i;
       } else {
         break;
@@ -622,44 +622,37 @@
         el.classList.toggle('active', idx === activeIdx);
         el.classList.toggle('near', dist === 1);
         el.classList.toggle('far', dist >= 3);
-        if (idx !== activeIdx) {
-          const baseColor = idx < activeIdx ? 'rgba(255, 255, 255, 0.92)' : 'rgba(255, 255, 255, 0.32)';
+        if (idx !== activeIdx && el.classList.contains('word-sync')) {
           el.querySelectorAll('.am-char').forEach((ch) => {
-            ch.style.color = baseColor;
+            ch.style.backgroundPosition = '100% 0%';
             ch.style.transform = 'translateY(0px)';
-            ch.style.textShadow = 'none';
           });
         }
       });
 
       if (activeIdx >= 0 && lines[activeIdx] && state.lyricsOverlayOpen) {
-        lines[activeIdx].scrollIntoView({ behavior: 'smooth', block: 'center' });
+        const lineEl = lines[activeIdx];
+        const containerH = amLyricsScroll.clientHeight;
+        state.targetLyricScrollTop = Math.max(
+          0,
+          lineEl.offsetTop - containerH * 0.42 + lineEl.offsetHeight * 0.5
+        );
       }
     }
 
-    // Continuous 60fps word-by-word sweep with soft leading edge
+    // Word-by-word sweep ONLY when the lyrics actually contain per-word timestamps
     if (activeIdx >= 0 && lines[activeIdx]) {
       const lineData = state.parsedLyrics[activeIdx];
-      const charEls = lines[activeIdx].querySelectorAll('.am-char');
-      if (lineData.chars && charEls.length) {
-        const charDur = Math.max(0.18, (lineData.endTime - lineData.time) / Math.max(1, charEls.length));
-        const sweepWindow = Math.max(0.24, charDur * 1.8);
-
+      if (lineData.hasWordTiming && lineData.chars) {
+        const charEls = lines[activeIdx].querySelectorAll('.am-char');
         for (let c = 0; c < charEls.length; c++) {
           const charTime = lineData.chars[c]?.time ?? lineData.time;
-          const rawP = (currentTime - charTime) / sweepWindow;
-          const p = Math.max(0, Math.min(1, rawP));
-          // Smoothstep easing
-          const eased = p * p * (3 - 2 * p);
-
-          const alpha = 0.32 + 0.68 * eased;
-          const lift = -2.0 * Math.sin(eased * Math.PI * 0.7);
-          const glow = eased > 0.05 && eased < 0.98 ? 14 * Math.sin(eased * Math.PI) : 0;
-
+          const nextCharTime = lineData.chars[c + 1]?.time ?? lineData.endTime;
+          const dur = Math.max(0.1, nextCharTime - charTime);
+          const p = Math.max(0, Math.min(1, (currentTime - charTime) / dur));
           const el = charEls[c];
-          el.style.color = `rgba(255, 255, 255, ${alpha.toFixed(3)})`;
-          el.style.transform = `translateY(${lift.toFixed(2)}px)`;
-          el.style.textShadow = glow > 0.5 ? `0 0 ${glow.toFixed(1)}px rgba(255, 255, 255, 0.45)` : 'none';
+          el.style.backgroundPosition = `${((1 - p) * 100).toFixed(2)}% 0%`;
+          el.style.transform = `translateY(${(-1.6 * Math.sin(p * Math.PI)).toFixed(2)}px)`;
         }
       }
     }
@@ -667,13 +660,31 @@
 
   function startLyricAnimationLoop() {
     if (state.rafId) cancelAnimationFrame(state.rafId);
-    const tick = () => {
+    state.lastRafTime = performance.now();
+    const tick = (now) => {
+      const dt = Math.min(0.05, Math.max(0.001, (now - state.lastRafTime) / 1000));
+      state.lastRafTime = now;
+
       if (state.isPlaying && state.currentTrack && !state.currentTrack.isDemo) {
-        const elapsedSinceSync = (performance.now() - state.lastSyncTimestamp) / 1000;
+        const elapsedSinceSync = (now - state.lastSyncTimestamp) / 1000;
         const smoothTime = state.currentTime + Math.min(0.25, Math.max(0, elapsedSinceSync));
         syncActiveLyric(smoothTime);
       }
-      if (state.isPlaying) {
+
+      // Smooth damped spring scroll between lines
+      if (
+        state.lyricsOverlayOpen &&
+        state.targetLyricScrollTop !== null &&
+        now > state.manualScrollUntil
+      ) {
+        const diff = state.targetLyricScrollTop - amLyricsScroll.scrollTop;
+        if (Math.abs(diff) > 0.35) {
+          const factor = 1 - Math.exp(-7.2 * dt);
+          amLyricsScroll.scrollTop += diff * factor;
+        }
+      }
+
+      if (state.isPlaying || state.lyricsOverlayOpen) {
         state.rafId = requestAnimationFrame(tick);
       } else {
         state.rafId = null;
@@ -1000,9 +1011,18 @@
     updateIpodPanel();
     if (state.lyricsOverlayOpen) {
       const activeLine = amLyricsScroll.querySelector('.am-line.active');
-      if (activeLine) activeLine.scrollIntoView({ behavior: 'auto', block: 'center' });
+      if (activeLine) {
+        const containerH = amLyricsScroll.clientHeight;
+        const target = Math.max(0, activeLine.offsetTop - containerH * 0.42 + activeLine.offsetHeight * 0.5);
+        amLyricsScroll.scrollTop = target;
+        state.targetLyricScrollTop = target;
+      }
+      startLyricAnimationLoop();
     }
   };
+  amLyricsScroll.addEventListener('wheel', () => {
+    state.manualScrollUntil = performance.now() + 2500;
+  }, { passive: true });
   npLyricsToggle.addEventListener('click', toggleAmLyrics);
   npDockArt.addEventListener('click', toggleAmLyrics);
   amCloseBtn.addEventListener('click', () => {

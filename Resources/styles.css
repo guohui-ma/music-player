@@ -1585,39 +1585,63 @@ body {
 .am-line {
   font-size: 27px;
   font-weight: 700;
-  line-height: 1.42;
+  line-height: 1.44;
   letter-spacing: -0.015em;
   color: rgba(255, 255, 255, 0.28);
   cursor: pointer;
+  transform: scale(0.985);
   transform-origin: left center;
-  transition: transform 0.32s cubic-bezier(0.22, 1, 0.36, 1), filter 0.32s ease, opacity 0.32s ease;
+  transition:
+    color 0.42s cubic-bezier(0.22, 1, 0.36, 1),
+    transform 0.52s cubic-bezier(0.22, 1, 0.36, 1),
+    filter 0.52s cubic-bezier(0.22, 1, 0.36, 1),
+    opacity 0.52s cubic-bezier(0.22, 1, 0.36, 1),
+    text-shadow 0.42s ease;
 }
 
 .am-line.near {
-  color: rgba(255, 255, 255, 0.38);
+  color: rgba(255, 255, 255, 0.34);
+  filter: blur(0.35px);
 }
 
 .am-line.far {
-  filter: blur(1.1px);
-  opacity: 0.72;
+  color: rgba(255, 255, 255, 0.22);
+  filter: blur(1.2px);
 }
 
 .am-line:hover {
+  color: rgba(255, 255, 255, 0.72);
   filter: none;
-  opacity: 1;
 }
 
 .am-line.active {
+  color: #ffffff;
   transform: scale(1.03);
   filter: none;
-  opacity: 1;
+  text-shadow: 0 2px 18px rgba(255, 255, 255, 0.22);
+}
+
+/* Word-by-word karaoke sweep ONLY for lines that actually have per-word timestamps */
+.am-line.word-sync {
+  color: transparent;
 }
 
 .am-char {
   display: inline-block;
   white-space: pre-wrap;
-  color: rgba(255, 255, 255, 0.32);
-  will-change: color, transform;
+  color: transparent;
+  -webkit-background-clip: text;
+  background-clip: text;
+  background-image: linear-gradient(
+    90deg,
+    rgba(255, 255, 255, 0.98) 0%,
+    rgba(255, 255, 255, 0.98) 44%,
+    rgba(255, 255, 255, 0.28) 56%,
+    rgba(255, 255, 255, 0.28) 100%
+  );
+  background-size: 260% 100%;
+  background-position: 100% 0%;
+  will-change: background-position, transform;
 }
 
 .am-empty {
