@@ -218,7 +218,7 @@
     return (bytes / (1024 * 1024 * 1024)).toFixed(1);
   }
 
-  function renderLibrary() {
+  function renderLibrary(animateDrawer = false) {
     const query = state.searchQuery.trim().toLowerCase();
     const artists = state.library.artists || [];
     let html = '';
@@ -308,12 +308,46 @@
     libraryContent.innerHTML = html;
 
     // Bind card events
+    const drawerWrap = document.getElementById('albumDrawerWrap');
+    if (drawerWrap) {
+      if (animateDrawer) {
+        requestAnimationFrame(() => {
+          requestAnimationFrame(() => {
+            drawerWrap.classList.add('open');
+            setTimeout(() => {
+              drawerWrap.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+            }, 140);
+          });
+        });
+      } else {
+        drawerWrap.classList.add('open');
+      }
+    }
+
     libraryContent.querySelectorAll('.album-card').forEach((card) => {
       card.addEventListener('click', () => {
         const albumId = card.getAttribute('data-album-id');
         state.selectedAlbumId = albumId;
-        state.expandedAlbumId = (state.expandedAlbumId === albumId) ? null : albumId;
-        renderLibrary();
+
+        if (state.expandedAlbumId === albumId) {
+          const existingWrap = document.getElementById('albumDrawerWrap');
+          if (existingWrap) {
+            existingWrap.classList.remove('open');
+            setTimeout(() => {
+              if (state.expandedAlbumId === albumId) {
+                state.expandedAlbumId = null;
+                renderLibrary(false);
+              }
+            }, 340);
+          } else {
+            state.expandedAlbumId = null;
+            renderLibrary(false);
+          }
+          return;
+        }
+
+        state.expandedAlbumId = albumId;
+        renderLibrary(true);
       });
 
       card.addEventListener('dblclick', (e) => {
@@ -382,21 +416,25 @@
     }).join('');
 
     return `
-      <div class="album-drawer">
-        <div class="drawer-top">
-          <div class="drawer-meta">
-            <img class="drawer-thumb" src="${coverSrc}" alt="" />
-            <div>
-              <div class="drawer-title">${escapeHtml(album.title)}</div>
-              <div class="drawer-sub">${escapeHtml(album.artist)} ${album.year ? '· ' + album.year : ''} · ${album.tracks.length} songs · ${escapeHtml(album.totalSizeLabel)}</div>
+      <div class="album-drawer-wrap" id="albumDrawerWrap">
+        <div class="album-drawer-inner">
+          <div class="album-drawer">
+            <div class="drawer-top">
+              <div class="drawer-meta">
+                <img class="drawer-thumb" src="${coverSrc}" alt="" />
+                <div>
+                  <div class="drawer-title">${escapeHtml(album.title)}</div>
+                  <div class="drawer-sub">${escapeHtml(album.artist)} ${album.year ? '· ' + album.year : ''} · ${album.tracks.length} songs · ${escapeHtml(album.totalSizeLabel)}</div>
+                </div>
+              </div>
+              <div class="drawer-actions">
+                <button class="drawer-btn secondary" data-action="toggle-sync">${isToSync ? '✓ Queued to Sync' : '+ To Sync'}</button>
+                <button class="drawer-btn primary" data-action="play-album">▶ Play Album</button>
+              </div>
             </div>
-          </div>
-          <div class="drawer-actions">
-            <button class="drawer-btn secondary" data-action="toggle-sync">${isToSync ? '✓ Queued to Sync' : '+ To Sync'}</button>
-            <button class="drawer-btn primary" data-action="play-album">▶ Play Album</button>
+            <div class="track-list">${tracksHtml}</div>
           </div>
         </div>
-        <div class="track-list">${tracksHtml}</div>
       </div>
     `;
   }
