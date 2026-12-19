@@ -12,22 +12,30 @@ permissions:
   contents: write
 
 jobs:
-  build-macos:
+  build-macos-arm64:
     runs-on: macos-latest
 
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Build MusicBridge.app
+      - name: Build MusicBridge.app (arm64)
         run: |
           chmod +x build.sh
           ./build.sh
+          file MusicBridge.app/Contents/MacOS/MusicBridge
 
-      - name: Package MusicBridge.app
+      - name: Create arm64 DMG installer
         if: startsWith(github.ref, 'refs/tags/')
         run: |
-          ditto -c -k --sequesterRsrc --keepParent MusicBridge.app "MusicBridge-${{ github.ref_name }}-macOS.zip"
+          DMG_STAGE="dmg_stage"
+          DMG_NAME="MusicBridge-${{ github.ref_name }}-arm64.dmg"
+          rm -rf "$DMG_STAGE" "$DMG_NAME"
+          mkdir -p "$DMG_STAGE"
+          cp -R MusicBridge.app "$DMG_STAGE/"
+          ln -s /Applications "$DMG_STAGE/Applications"
+          hdiutil create -volname "Music Bridge" -srcfolder "$DMG_STAGE" -ov -format UDZO "$DMG_NAME"
+          rm -rf "$DMG_STAGE"
 
       - name: Create GitHub Release
         if: startsWith(github.ref, 'refs/tags/')
@@ -35,4 +43,4 @@ jobs:
         with:
           name: "Music Bridge ${{ github.ref_name }}"
           generate_release_notes: true
-          files: "MusicBridge-${{ github.ref_name }}-macOS.zip"
+          files: "MusicBridge-${{ github.ref_name }}-arm64.dmg"

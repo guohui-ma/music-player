@@ -14,6 +14,7 @@ mkdir -p /tmp/swift-module-cache
 
 swiftc \
   -O \
+  -target arm64-apple-macosx13.0 \
   -module-cache-path /tmp/swift-module-cache \
   -framework Cocoa \
   -framework WebKit \

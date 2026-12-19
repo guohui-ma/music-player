@@ -310,6 +310,7 @@
     // Bind card events
     const drawerWrap = document.getElementById('albumDrawerWrap');
     if (drawerWrap) {
+      bindDrawerEvents(drawerWrap);
       if (animateDrawer) {
         requestAnimationFrame(() => {
           requestAnimationFrame(() => {
@@ -328,26 +329,50 @@
       card.addEventListener('click', () => {
         const albumId = card.getAttribute('data-album-id');
         state.selectedAlbumId = albumId;
+        libraryContent.querySelectorAll('.album-card').forEach((c) => {
+          c.classList.toggle('selected', c.getAttribute('data-album-id') === albumId);
+        });
 
+        const existingWrap = document.getElementById('albumDrawerWrap');
         if (state.expandedAlbumId === albumId) {
-          const existingWrap = document.getElementById('albumDrawerWrap');
+          state.expandedAlbumId = null;
           if (existingWrap) {
             existingWrap.classList.remove('open');
             setTimeout(() => {
-              if (state.expandedAlbumId === albumId) {
-                state.expandedAlbumId = null;
-                renderLibrary(false);
+              if (existingWrap.parentNode && state.expandedAlbumId !== albumId) {
+                existingWrap.remove();
               }
-            }, 340);
-          } else {
-            state.expandedAlbumId = null;
-            renderLibrary(false);
+            }, 360);
           }
           return;
         }
 
+        if (existingWrap) existingWrap.remove();
         state.expandedAlbumId = albumId;
-        renderLibrary(true);
+        const album = findAlbumById(albumId);
+        const grid = card.closest('.album-grid');
+        if (!album || !grid) return;
+
+        const cards = Array.from(grid.querySelectorAll('.album-card'));
+        const cardIdx = cards.indexOf(card);
+        const cols = window.innerWidth <= 1120 ? 4 : 5;
+        const rowEndIdx = Math.min(cards.length - 1, Math.floor(cardIdx / cols) * cols + (cols - 1));
+        const anchorCard = cards[rowEndIdx];
+
+        const temp = document.createElement('div');
+        temp.innerHTML = renderAlbumDrawer(album).trim();
+        const newWrap = temp.firstElementChild;
+        anchorCard.insertAdjacentElement('afterend', newWrap);
+        bindDrawerEvents(newWrap);
+
+        requestAnimationFrame(() => {
+          requestAnimationFrame(() => {
+            newWrap.classList.add('open');
+            setTimeout(() => {
+              newWrap.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+            }, 140);
+          });
+        });
       });
 
       card.addEventListener('dblclick', (e) => {
@@ -356,14 +381,14 @@
         const album = findAlbumById(albumId);
         if (album && album.tracks.length > 0) {
           state.selectedAlbumId = albumId;
-          state.expandedAlbumId = albumId;
           playAlbumAt(album, 0);
         }
       });
     });
+  }
 
-    // Bind drawer events
-    const playAlbumBtn = libraryContent.querySelector('[data-action="play-album"]');
+  function bindDrawerEvents(container) {
+    const playAlbumBtn = container.querySelector('[data-action="play-album"]');
     if (playAlbumBtn) {
       playAlbumBtn.addEventListener('click', () => {
         const album = findAlbumById(state.expandedAlbumId);
@@ -371,22 +396,23 @@
       });
     }
 
-    const toggleSyncBtn = libraryContent.querySelector('[data-action="toggle-sync"]');
+    const toggleSyncBtn = container.querySelector('[data-action="toggle-sync"]');
     if (toggleSyncBtn) {
       toggleSyncBtn.addEventListener('click', () => {
         const id = state.expandedAlbumId;
         if (!id) return;
         if (state.toSyncAlbumIds.has(id)) {
           state.toSyncAlbumIds.delete(id);
+          toggleSyncBtn.textContent = '+ To Sync';
         } else {
           state.toSyncAlbumIds.add(id);
+          toggleSyncBtn.textContent = '✓ Queued to Sync';
         }
         updateIpodPanel();
-        renderLibrary();
       });
     }
 
-    libraryContent.querySelectorAll('.track-row').forEach((row) => {
+    container.querySelectorAll('.track-row').forEach((row) => {
       row.addEventListener('click', () => {
         const trackIdx = parseInt(row.getAttribute('data-track-index'), 10);
         const album = findAlbumById(state.expandedAlbumId);
