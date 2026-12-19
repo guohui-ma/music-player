@@ -265,50 +265,57 @@
             <h2 class="artist-name">${escapeHtml(artist.name)}</h2>
             <span class="artist-meta">${escapeHtml(metaParts.join(' · '))}</span>
           </div>
-          <div class="album-grid">
+          <div class="album-rows">
       `;
 
-      // Determine grid columns (5 on wide, 4 on narrower) so inline drawer sits cleanly under its row
       const cols = window.innerWidth <= 1120 ? 4 : 5;
-      const expandedIdx = filteredAlbums.findIndex((a) => a.id === state.expandedAlbumId);
-      const insertAfterIdx = expandedIdx >= 0
-        ? Math.min(filteredAlbums.length - 1, Math.floor(expandedIdx / cols) * cols + (cols - 1))
-        : -1;
+      const totalRows = Math.ceil(filteredAlbums.length / cols);
 
-      filteredAlbums.forEach((album, idx) => {
-        const isSelected = album.id === state.selectedAlbumId;
-        const isPlayingAlbum = state.currentAlbum && state.currentAlbum.id === album.id && state.isPlaying;
-        const isToSync = state.toSyncAlbumIds.has(album.id);
-        const dotClass = isPlayingAlbum ? 'playing' : (isToSync ? 'tosync' : '');
-        const coverSrc = album.artworkDataUrl || makeCoverSVG(album.title, album.artist, '#33363f', '#181a1f');
+      for (let r = 0; r < totalRows; r++) {
+        const rowAlbums = filteredAlbums.slice(r * cols, (r + 1) * cols);
+        const isLastRow = r === totalRows - 1;
+        let expandedInRow = null;
 
-        const yearText = album.year ? `${album.year} · ` : '';
-        const songWord = album.tracks.length === 1 ? 'song' : 'songs';
+        html += `<div class="album-row" data-last-row="${isLastRow ? 'true' : 'false'}">`;
 
-        html += `
-          <article class="album-card ${isSelected ? 'selected' : ''}" data-album-id="${escapeAttr(album.id)}">
-            <div class="album-cover-wrap">
-              <img class="album-cover-img" src="${coverSrc}" alt="${escapeAttr(album.title)}" loading="lazy" />
-              <div class="album-format-overlay">
-                <div>${escapeHtml(album.formatLine1)}</div>
-                <div>${escapeHtml(album.formatLine2)}</div>
-                <div>${escapeHtml(album.totalSizeLabel)}</div>
+        rowAlbums.forEach((album) => {
+          const isSelected = album.id === state.selectedAlbumId;
+          if (album.id === state.expandedAlbumId) expandedInRow = album;
+          const isPlayingAlbum = state.currentAlbum && state.currentAlbum.id === album.id && state.isPlaying;
+          const isToSync = state.toSyncAlbumIds.has(album.id);
+          const dotClass = isPlayingAlbum ? 'playing' : (isToSync ? 'tosync' : '');
+          const coverSrc = album.artworkDataUrl || makeCoverSVG(album.title, album.artist, '#33363f', '#181a1f');
+
+          const yearText = album.year ? `${album.year} · ` : '';
+          const songWord = album.tracks.length === 1 ? 'song' : 'songs';
+
+          html += `
+            <article class="album-card ${isSelected ? 'selected' : ''}" data-album-id="${escapeAttr(album.id)}">
+              <div class="album-cover-wrap">
+                <img class="album-cover-img" src="${coverSrc}" alt="${escapeAttr(album.title)}" loading="lazy" />
+                <div class="album-format-overlay">
+                  <div>${escapeHtml(album.formatLine1)}</div>
+                  <div>${escapeHtml(album.formatLine2)}</div>
+                  <div>${escapeHtml(album.totalSizeLabel)}</div>
+                </div>
               </div>
-            </div>
-            <div class="album-info">
-              <div class="album-title">${escapeHtml(album.title)}</div>
-              <div class="album-subrow">
-                <span>${escapeHtml(yearText + album.tracks.length + ' ' + songWord)}</span>
-                <span class="album-sync-dot ${dotClass}"></span>
+              <div class="album-info">
+                <div class="album-title">${escapeHtml(album.title)}</div>
+                <div class="album-subrow">
+                  <span>${escapeHtml(yearText + album.tracks.length + ' ' + songWord)}</span>
+                  <span class="album-sync-dot ${dotClass}"></span>
+                </div>
               </div>
-            </div>
-          </article>
-        `;
+            </article>
+          `;
+        });
 
-        if (idx === insertAfterIdx) {
-          html += renderAlbumDrawer(filteredAlbums[expandedIdx]);
+        html += `</div>`;
+
+        if (expandedInRow) {
+          html += renderAlbumDrawer(expandedInRow, isLastRow);
         }
-      });
+      }
 
       html += `
           </div>
@@ -386,19 +393,14 @@
         if (existingWrap) existingWrap.remove();
         state.expandedAlbumId = albumId;
         const album = findAlbumById(albumId);
-        const grid = card.closest('.album-grid');
-        if (!album || !grid) return;
+        const row = card.closest('.album-row');
+        if (!album || !row) return;
 
-        const cards = Array.from(grid.querySelectorAll('.album-card'));
-        const cardIdx = cards.indexOf(card);
-        const cols = window.innerWidth <= 1120 ? 4 : 5;
-        const rowEndIdx = Math.min(cards.length - 1, Math.floor(cardIdx / cols) * cols + (cols - 1));
-        const anchorCard = cards[rowEndIdx];
-
+        const isLastRow = row.dataset.lastRow === 'true';
         const temp = document.createElement('div');
-        temp.innerHTML = renderAlbumDrawer(album).trim();
+        temp.innerHTML = renderAlbumDrawer(album, isLastRow).trim();
         const newWrap = temp.firstElementChild;
-        anchorCard.insertAdjacentElement('afterend', newWrap);
+        row.insertAdjacentElement('afterend', newWrap);
         bindDrawerEvents(newWrap);
         openDrawerElement(newWrap, true);
       });
@@ -451,7 +453,7 @@
     });
   }
 
-  function renderAlbumDrawer(album) {
+  function renderAlbumDrawer(album, isLastRow = false) {
     if (!album) return '';
     const coverSrc = album.artworkDataUrl || makeCoverSVG(album.title, album.artist, '#33363f', '#181a1f');
     const isToSync = state.toSyncAlbumIds.has(album.id);
@@ -470,7 +472,7 @@
     }).join('');
 
     return `
-      <div class="album-drawer-wrap" id="albumDrawerWrap">
+      <div class="album-drawer-wrap ${isLastRow ? 'after-last-row' : ''}" id="albumDrawerWrap">
         <div class="album-drawer-inner">
           <div class="album-drawer">
             <div class="drawer-top">
