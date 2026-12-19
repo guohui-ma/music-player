@@ -94,7 +94,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler
         window.isOpaque = false
         window.backgroundColor = .clear
         window.minSize = NSSize(width: 980, height: 620)
-        window.isMovableByWindowBackground = false
+        window.isMovableByWindowBackground = true
         window.center()
 
         // Frosted glass container

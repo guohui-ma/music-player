@@ -906,6 +906,23 @@
     volumeToastTimer = setTimeout(() => ipodVolumeOverlay.classList.remove('visible'), 1100);
   }
 
+  // Native window dragging from topbar empty area
+  const topbarEl = document.getElementById('topbar');
+  if (topbarEl) {
+    topbarEl.addEventListener('mousedown', (e) => {
+      if (e.button !== 0) return;
+      if (e.target.closest('button, input, a, .search-pill, .filter-pills, .nav-tabs')) return;
+      postNative({ action: 'startWindowDrag' });
+    });
+  }
+  if (amLyricsOverlay) {
+    amLyricsOverlay.addEventListener('mousedown', (e) => {
+      if (e.button !== 0 || e.clientY > 56) return;
+      if (e.target.closest('button')) return;
+      postNative({ action: 'startWindowDrag' });
+    });
+  }
+
   // Event Listeners
   document.querySelectorAll('.nav-tab').forEach((tab) => {
     tab.addEventListener('click', () => {
