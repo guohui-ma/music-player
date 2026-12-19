@@ -105,8 +105,9 @@
 
   // App State
   const state = {
-    library: buildShowcaseLibrary(),
-    selectedAlbumId: 'jay-2005',
+    library: { folderPath: '', totalSongs: 0, totalSizeBytes: 0, artists: [] },
+    hasLoadedOnce: false,
+    selectedAlbumId: null,
     expandedAlbumId: null,
     filter: 'all', // 'all' | 'tosync' | 'onipod'
     searchQuery: '',
@@ -128,9 +129,6 @@
     lastSyncTimestamp: 0,
     rafId: null
   };
-
-  // Initialize showcase album sync states
-  state.library.artists.forEach((ar) => ar.albums.forEach((al) => state.onIpodAlbumIds.add(al.id)));
 
   // DOM Elements
   const libraryContent = document.getElementById('libraryContent');
@@ -219,9 +217,27 @@
   }
 
   function renderLibrary(animateDrawer = false) {
+    if (!state.hasLoadedOnce) {
+      libraryContent.innerHTML = '';
+      return;
+    }
+
     const query = state.searchQuery.trim().toLowerCase();
     const artists = state.library.artists || [];
     let html = '';
+
+    if (artists.length === 0) {
+      libraryContent.innerHTML = `
+        <div class="welcome-empty">
+          <div class="welcome-title">No Local Music Loaded</div>
+          <div class="welcome-sub">Drag and drop a music folder here, or choose a folder containing your FLAC, ALAC, MP3, or M4A files.</div>
+          <button class="welcome-btn" id="welcomeOpenBtn">Choose Music Folder…</button>
+        </div>
+      `;
+      const btn = document.getElementById('welcomeOpenBtn');
+      if (btn) btn.addEventListener('click', () => postNative({ action: 'openFolder' }));
+      return;
+    }
 
     let visibleAlbumsCount = 0;
 
@@ -264,14 +280,13 @@
         const isPlayingAlbum = state.currentAlbum && state.currentAlbum.id === album.id && state.isPlaying;
         const isToSync = state.toSyncAlbumIds.has(album.id);
         const dotClass = isPlayingAlbum ? 'playing' : (isToSync ? 'tosync' : '');
-        const showBadgeClass = album.showBadge ? 'show-badge' : '';
         const coverSrc = album.artworkDataUrl || makeCoverSVG(album.title, album.artist, '#33363f', '#181a1f');
 
         const yearText = album.year ? `${album.year} · ` : '';
         const songWord = album.tracks.length === 1 ? 'song' : 'songs';
 
         html += `
-          <article class="album-card ${isSelected ? 'selected' : ''} ${showBadgeClass}" data-album-id="${escapeAttr(album.id)}">
+          <article class="album-card ${isSelected ? 'selected' : ''}" data-album-id="${escapeAttr(album.id)}">
             <div class="album-cover-wrap">
               <img class="album-cover-img" src="${coverSrc}" alt="${escapeAttr(album.title)}" loading="lazy" />
               <div class="album-format-overlay">
@@ -1050,6 +1065,7 @@
         showToast('Scanning local music folder…');
         break;
       case 'libraryLoaded':
+        state.hasLoadedOnce = true;
         if (payload && payload.totalSongs > 0) {
           state.library = payload;
           state.library.isDemo = false;
@@ -1068,10 +1084,14 @@
           updateIpodPanel();
         } else {
           showToast('No supported audio files found in that folder');
+          renderLibrary();
+          updateIpodPanel();
         }
         break;
       case 'noLocalMusicYet':
-        // Keep showcase library visible until user picks a folder
+        state.hasLoadedOnce = true;
+        renderLibrary();
+        updateIpodPanel();
         break;
       case 'playbackTime':
         state.currentTime = payload.currentTime || 0;

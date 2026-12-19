@@ -362,8 +362,7 @@ body {
   pointer-events: none;
 }
 
-.album-card:hover .album-format-overlay,
-.album-card.show-badge .album-format-overlay {
+.album-card:hover .album-format-overlay {
   opacity: 1;
 }
 
@@ -406,15 +405,19 @@ body {
   background: #f59e0b;
 }
 
-/* Inline Tracklist Drawer with smooth 0fr -> 1fr accordion transition */
+/* Inline Tracklist Drawer with smooth 0fr -> 1fr accordion transition (zero gap jump) */
 .album-drawer-wrap {
   grid-column: 1 / -1;
   display: grid;
   grid-template-rows: 0fr;
   opacity: 0;
-  transform: translateY(-6px);
+  margin-top: -11px;
+  margin-bottom: -11px;
+  transform: translateY(-4px);
   transition:
     grid-template-rows 0.36s cubic-bezier(0.22, 1, 0.36, 1),
+    margin-top 0.36s cubic-bezier(0.22, 1, 0.36, 1),
+    margin-bottom 0.36s cubic-bezier(0.22, 1, 0.36, 1),
     opacity 0.28s ease,
     transform 0.36s cubic-bezier(0.22, 1, 0.36, 1);
 }
@@ -422,6 +425,8 @@ body {
 .album-drawer-wrap.open {
   grid-template-rows: 1fr;
   opacity: 1;
+  margin-top: 0;
+  margin-bottom: 0;
   transform: translateY(0);
 }
 
@@ -1181,12 +1186,54 @@ body {
   display: none;
 }
 
-/* Empty Search State */
+/* Empty Search & Welcome State */
 .empty-state {
   padding: 60px 20px;
   text-align: center;
   color: var(--text-secondary);
   font-size: 13.5px;
+}
+
+.welcome-empty {
+  height: 100%;
+  min-height: 420px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  gap: 12px;
+  color: var(--text-secondary);
+}
+
+.welcome-title {
+  font-size: 17px;
+  font-weight: 650;
+  color: var(--text-primary);
+}
+
+.welcome-sub {
+  font-size: 12.5px;
+  color: var(--text-secondary);
+  max-width: 320px;
+  line-height: 1.5;
+}
+
+.welcome-btn {
+  margin-top: 6px;
+  border: none;
+  border-radius: 999px;
+  padding: 9px 20px;
+  background: var(--accent-dark);
+  color: #ffffff;
+  font-size: 12.5px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background 0.15s ease, transform 0.1s ease;
+}
+
+.welcome-btn:hover {
+  background: #2c2c2e;
 }
 
 /* Now Playing & Synced Lyrics Dock */
