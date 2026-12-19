@@ -323,21 +323,49 @@
     libraryContent.innerHTML = html;
 
     // Bind card events
+    const openDrawerElement = (wrap, animate) => {
+      const inner = wrap.querySelector('.album-drawer-inner');
+      const targetH = inner ? inner.scrollHeight : 280;
+      if (animate) {
+        wrap.style.height = '0px';
+        wrap.offsetHeight; // force layout
+        requestAnimationFrame(() => {
+          wrap.style.height = `${targetH}px`;
+          wrap.classList.add('open');
+          setTimeout(() => {
+            wrap.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+          }, 140);
+        });
+      } else {
+        wrap.style.height = `${targetH}px`;
+        wrap.classList.add('open');
+      }
+    };
+
+    const closeDrawerElement = (wrap) => {
+      const currentH = wrap.getBoundingClientRect().height;
+      wrap.style.height = `${currentH}px`;
+      wrap.offsetHeight; // force layout
+      let removed = false;
+      const cleanup = () => {
+        if (removed) return;
+        removed = true;
+        if (wrap.parentNode) wrap.remove();
+      };
+      wrap.addEventListener('transitionend', (e) => {
+        if (e.target === wrap && e.propertyName === 'height') cleanup();
+      });
+      setTimeout(cleanup, 440);
+      requestAnimationFrame(() => {
+        wrap.style.height = '0px';
+        wrap.classList.remove('open');
+      });
+    };
+
     const drawerWrap = document.getElementById('albumDrawerWrap');
     if (drawerWrap) {
       bindDrawerEvents(drawerWrap);
-      if (animateDrawer) {
-        requestAnimationFrame(() => {
-          requestAnimationFrame(() => {
-            drawerWrap.classList.add('open');
-            setTimeout(() => {
-              drawerWrap.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
-            }, 140);
-          });
-        });
-      } else {
-        drawerWrap.classList.add('open');
-      }
+      openDrawerElement(drawerWrap, animateDrawer);
     }
 
     libraryContent.querySelectorAll('.album-card').forEach((card) => {
@@ -351,14 +379,7 @@
         const existingWrap = document.getElementById('albumDrawerWrap');
         if (state.expandedAlbumId === albumId) {
           state.expandedAlbumId = null;
-          if (existingWrap) {
-            existingWrap.classList.remove('open');
-            setTimeout(() => {
-              if (existingWrap.parentNode && state.expandedAlbumId !== albumId) {
-                existingWrap.remove();
-              }
-            }, 360);
-          }
+          if (existingWrap) closeDrawerElement(existingWrap);
           return;
         }
 
@@ -379,15 +400,7 @@
         const newWrap = temp.firstElementChild;
         anchorCard.insertAdjacentElement('afterend', newWrap);
         bindDrawerEvents(newWrap);
-
-        requestAnimationFrame(() => {
-          requestAnimationFrame(() => {
-            newWrap.classList.add('open');
-            setTimeout(() => {
-              newWrap.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
-            }, 140);
-          });
-        });
+        openDrawerElement(newWrap, true);
       });
 
       card.addEventListener('dblclick', (e) => {

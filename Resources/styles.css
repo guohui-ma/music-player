@@ -405,17 +405,17 @@ body {
   background: #f59e0b;
 }
 
-/* Inline Tracklist Drawer with smooth 0fr -> 1fr accordion transition (zero gap jump) */
+/* Inline Tracklist Drawer with smooth explicit-height accordion transition (zero gap jump) */
 .album-drawer-wrap {
   grid-column: 1 / -1;
-  display: grid;
-  grid-template-rows: 0fr;
+  height: 0px;
+  overflow: hidden;
   opacity: 0;
   margin-top: -11px;
   margin-bottom: -11px;
   transform: translateY(-4px);
   transition:
-    grid-template-rows 0.36s cubic-bezier(0.22, 1, 0.36, 1),
+    height 0.36s cubic-bezier(0.22, 1, 0.36, 1),
     margin-top 0.36s cubic-bezier(0.22, 1, 0.36, 1),
     margin-bottom 0.36s cubic-bezier(0.22, 1, 0.36, 1),
     opacity 0.28s ease,
@@ -423,7 +423,6 @@ body {
 }
 
 .album-drawer-wrap.open {
-  grid-template-rows: 1fr;
   opacity: 1;
   margin-top: 0;
   margin-bottom: 0;
@@ -431,7 +430,6 @@ body {
 }
 
 .album-drawer-inner {
-  overflow: hidden;
   min-height: 0;
 }
 
