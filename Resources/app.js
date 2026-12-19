@@ -1,0 +1,1050 @@
+(() => {
+  const postNative = (payload) => {
+    if (window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.bridge) {
+      window.webkit.messageHandlers.bridge.postMessage(payload);
+    }
+  };
+
+  // Generate crisp SVG data URLs for the initial showcase library so it works 100% offline
+  function makeCoverSVG(title, subtitle, bg1, bg2, accent = '#ffffff') {
+    const svg = `
+      <svg xmlns="http://www.w3.org/2000/svg" width="320" height="320" viewBox="0 0 320 320">
+        <defs>
+          <linearGradient id="g" x1="0%" y1="0%" x2="100%" y2="100%">
+            <stop offset="0%" stop-color="${bg1}"/>
+            <stop offset="100%" stop-color="${bg2}"/>
+          </linearGradient>
+          <radialGradient id="r" cx="72%" cy="28%" r="65%">
+            <stop offset="0%" stop-color="${accent}" stop-opacity="0.25"/>
+            <stop offset="100%" stop-color="${accent}" stop-opacity="0"/>
+          </radialGradient>
+        </defs>
+        <rect width="320" height="320" fill="url(#g)"/>
+        <rect width="320" height="320" fill="url(#r)"/>
+        <circle cx="235" cy="85" r="76" fill="${accent}" fill-opacity="0.08"/>
+        <text x="24" y="252" fill="#ffffff" fill-opacity="0.94" font-family="-apple-system, PingFang SC, sans-serif" font-size="26" font-weight="700">${escapeXml(title)}</text>
+        <text x="24" y="282" fill="#ffffff" fill-opacity="0.68" font-family="-apple-system, sans-serif" font-size="14" font-weight="500">${escapeXml(subtitle)}</text>
+      </svg>`;
+    return 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svg.trim());
+  }
+
+  function escapeXml(s) {
+    return String(s).replace(/[<>&'"]/g, (c) => ({
+      '<': '&lt;', '>': '&gt;', '&': '&amp;', "'": '&apos;', '"': '&quot;'
+    }[c]));
+  }
+
+  function buildShowcaseLibrary() {
+    const jayAlbums = [
+      { id: 'jay-2000', title: '杰伦', year: '2000', songs: 10, size: '294 MB', colors: ['#2b2119', '#0f0c0a', '#e8b382'], showBadge: true, tracks: ['可爱女人', '完美主义', '星晴', '娘子', '斗牛', '黑色幽默', '伊斯坦堡', '印地安老斑鸠', '龙卷风', '反方向的钟'] },
+      { id: 'jay-2001', title: '范特西', year: '2001', songs: 10, size: '312 MB', colors: ['#9b1b1b', '#260808', '#f59e0b'], tracks: ['爱在西元前', '爸我回来了', '简单爱', '忍者', '开不了口', '上海一九四三', '对不起', '威廉古堡', '双截棍', '安静'] },
+      { id: 'jay-2002', title: '八度空间', year: '2002', songs: 10, size: '305 MB', colors: ['#263038', '#0e1317', '#fbbf24'], tracks: ['半兽人', '半岛铁盒', '暗号', '龙拳', '火车叨位去', '分裂', '爷爷泡的茶', '回到过去', '米兰的小铁匠', '最后的战役'] },
+      { id: 'jay-2003', title: '叶惠美', year: '2003', songs: 11, size: '342 MB', colors: ['#1b3536', '#0b1416', '#facc15'], tracks: ['以父之名', '懦夫', '晴天', '三年二班', '东风破', '你听得到', '同一种调调', '她的睫毛', '爱情悬崖', '梯田', '双刀'] },
+      { id: 'jay-2004', title: '七里香', year: '2004', songs: 10, size: '298 MB', colors: ['#3b4a2b', '#1c2414', '#d9f99d'], tracks: ['我的地盘', '七里香', '借口', '外婆', '将军', '搁浅', '乱舞春秋', '困兽之斗', '园游会', '止战之殇'] },
+      { id: 'jay-2005', title: '11月的萧邦', year: '2005', songs: 12, size: '368 MB', colors: ['#5b4636', '#1e1612', '#fde68a'], selected: true, tracks: ['夜曲', '蓝色风暴', '发如雪', '黑色毛衣', '四面楚歌', '枫', '浪漫手机', '逆鳞', '麦芽糖', '珊瑚海', '飘移', '一路向北'] },
+      { id: 'jay-2006', title: '依然范特西', year: '2006', songs: 10, size: '310 MB', colors: ['#2c2c34', '#101014', '#e5e7eb'], tracks: ['夜的第七章', '听妈妈的话', '千里之外', '本草纲目', '退后', '红模仿', '心雨', '白色风车', '迷迭香', '菊花台'] },
+      { id: 'jay-2007', title: '我很忙', year: '2007', songs: 10, size: '286 MB', colors: ['#6c2838', '#1a0a10', '#f472b6'], tracks: ['牛仔很忙', '彩虹', '青花瓷', '阳光宅男', '蒲公英的约定', '无双', '我不配', '扯', '甜甜的', '最长的电影'] },
+      { id: 'jay-2008', title: '魔杰座', year: '2008', songs: 11, size: '334 MB', colors: ['#4a2d1b', '#160d08', '#fb923c'], tracks: ['龙战骑士', '给我一首歌的时间', '蛇舞', '花海', '魔术先生', '说好的幸福呢', '兰亭序', '流浪诗人', '时光机', '乔克叔叔', '稻香'] }
+    ];
+
+    const alinAlbums = [
+      { id: 'alin-2006', title: '失恋无罪', year: '2006', songs: 10, size: '264 MB', colors: ['#563d34', '#211714', '#f5d0fe'], tracks: ['失恋无罪', 'Ah Ha', '回家', '四季', '爱请问怎么走'] },
+      { id: 'alin-2007', title: '爱 请问怎么走', year: '2007', songs: 3, size: '82 MB', colors: ['#7d6a58', '#3c3128', '#fef3c7'], tracks: ['爱请问怎么走', '荒唐', '换季'] },
+      { id: 'alin-2008', title: '天生歌姬', year: '2008', songs: 10, size: '278 MB', colors: ['#3876a8', '#8ab8d8', '#ffffff'], tracks: ['做我自己', '爱归你', 'PS我爱你', '难得', '离开的时候'] },
+      { id: 'alin-2009', title: '以前, 以后', year: '2009', songs: 11, size: '292 MB', colors: ['#43323a', '#1b1417', '#fda4af'], tracks: ['分手需要练习的', '以前以后', '快乐至上', '现在我很幸福', '开窍'] }
+    ];
+
+    const toAlbumObj = (artist, a) => ({
+      id: a.id,
+      title: a.title,
+      artist,
+      year: a.year,
+      artworkDataUrl: makeCoverSVG(a.title, `${artist} · ${a.year}`, a.colors[0], a.colors[1], a.colors[2]),
+      formatLine1: 'ALAC 16-bit /',
+      formatLine2: '44.1 kHz',
+      totalSizeLabel: a.size,
+      totalSizeBytes: parseInt(a.size, 10) * 1024 * 1024,
+      showBadge: !!a.showBadge,
+      isDemo: true,
+      tracks: a.tracks.map((t, idx) => ({
+        id: `${a.id}-t${idx + 1}`,
+        path: '',
+        title: t,
+        artist,
+        album: a.title,
+        year: a.year,
+        trackNumber: idx + 1,
+        duration: 228 + idx * 9,
+        fileSizeBytes: 28 * 1024 * 1024,
+        formatLabel: 'ALAC 16-bit /',
+        sampleRateLabel: '44.1 kHz',
+        isDemo: true
+      }))
+    });
+
+    return {
+      isDemo: true,
+      folderPath: '',
+      totalSongs: 993,
+      totalSizeBytes: 22.6 * 1024 * 1024 * 1024,
+      onIpodCount: 701,
+      artists: [
+        {
+          name: '周杰伦',
+          yearRange: '2000–2008',
+          albums: jayAlbums.map((a) => toAlbumObj('周杰伦', a))
+        },
+        {
+          name: 'A-Lin',
+          yearRange: '2006–2009',
+          albums: alinAlbums.map((a) => toAlbumObj('A-Lin', a))
+        }
+      ]
+    };
+  }
+
+  // App State
+  const state = {
+    library: buildShowcaseLibrary(),
+    selectedAlbumId: 'jay-2005',
+    expandedAlbumId: null,
+    filter: 'all', // 'all' | 'tosync' | 'onipod'
+    searchQuery: '',
+    toSyncAlbumIds: new Set(),
+    onIpodAlbumIds: new Set(),
+    currentTrack: null,
+    currentAlbum: null,
+    queue: [],
+    queueIndex: -1,
+    isPlaying: false,
+    currentTime: 0,
+    duration: 0,
+    volume: 0.85,
+    ipodScreenMode: 'summary', // 'summary' | 'playing'
+    demoTimer: null,
+    parsedLyrics: [],
+    activeLyricIndex: -1,
+    lyricsOverlayOpen: false,
+    lastSyncTimestamp: 0,
+    rafId: null
+  };
+
+  // Initialize showcase album sync states
+  state.library.artists.forEach((ar) => ar.albums.forEach((al) => state.onIpodAlbumIds.add(al.id)));
+
+  // DOM Elements
+  const libraryContent = document.getElementById('libraryContent');
+  const searchInput = document.getElementById('searchInput');
+  const onIpodCountEl = document.getElementById('onIpodCount');
+  const libraryStatusDot = document.getElementById('libraryStatusDot');
+  const libraryStatusLabel = document.getElementById('libraryStatusLabel');
+  const currentFolderPathEl = document.getElementById('currentFolderPath');
+
+  const ipodScreenTitle = document.getElementById('ipodScreenTitle');
+  const ipodSummaryView = document.getElementById('ipodSummaryView');
+  const ipodPlayingView = document.getElementById('ipodPlayingView');
+  const ipodSongCount = document.getElementById('ipodSongCount');
+  const ipodUsedLabel = document.getElementById('ipodUsedLabel');
+  const ipodSyncStatus = document.getElementById('ipodSyncStatus');
+  const ipodFreeLabel = document.getElementById('ipodFreeLabel');
+
+  const ipodNpArt = document.getElementById('ipodNpArt');
+  const ipodNpTitle = document.getElementById('ipodNpTitle');
+  const ipodNpArtist = document.getElementById('ipodNpArtist');
+  const ipodNpAlbum = document.getElementById('ipodNpAlbum');
+  const ipodNpLyric = document.getElementById('ipodNpLyric');
+  const ipodNpBarFill = document.getElementById('ipodNpBarFill');
+
+  const npDock = document.getElementById('npDock');
+  const npDockArt = document.getElementById('npDockArt');
+  const npDockTitle = document.getElementById('npDockTitle');
+  const npDockSub = document.getElementById('npDockSub');
+  const npDockLyricPreview = document.getElementById('npDockLyricPreview');
+  const npPlayBtn = document.getElementById('npPlayBtn');
+  const npPrevBtn = document.getElementById('npPrevBtn');
+  const npNextBtn = document.getElementById('npNextBtn');
+  const npLyricsToggle = document.getElementById('npLyricsToggle');
+
+  const amLyricsOverlay = document.getElementById('amLyricsOverlay');
+  const amLyricsBg = document.getElementById('amLyricsBg');
+  const amCloseBtn = document.getElementById('amCloseBtn');
+  const amCoverArt = document.getElementById('amCoverArt');
+  const amTrackTitle = document.getElementById('amTrackTitle');
+  const amTrackArtist = document.getElementById('amTrackArtist');
+  const amTrackBadge = document.getElementById('amTrackBadge');
+  const amProgressWrap = document.getElementById('amProgressWrap');
+  const amProgressFill = document.getElementById('amProgressFill');
+  const amTimeElapsed = document.getElementById('amTimeElapsed');
+  const amTimeRemaining = document.getElementById('amTimeRemaining');
+  const amPrevBtn = document.getElementById('amPrevBtn');
+  const amPlayBtn = document.getElementById('amPlayBtn');
+  const amNextBtn = document.getElementById('amNextBtn');
+  const amLyricsScroll = document.getElementById('amLyricsScroll');
+  const ipodTimeElapsed = document.getElementById('ipodTimeElapsed');
+  const ipodTimeRemaining = document.getElementById('ipodTimeRemaining');
+  const ipodProgressWrap = document.getElementById('ipodProgressWrap');
+
+  const ipodVolumeOverlay = document.getElementById('ipodVolumeOverlay');
+  const ipodVolFill = document.getElementById('ipodVolFill');
+  const storageBarFill = document.getElementById('storageBarFill');
+  const storageBarWrap = document.getElementById('storageBarWrap');
+  const syncLine1 = document.getElementById('syncLine1');
+  const syncLine2 = document.getElementById('syncLine2');
+  const syncActionBtn = document.getElementById('syncActionBtn');
+
+  const settingsPopover = document.getElementById('settingsPopover');
+  const volumeSlider = document.getElementById('volumeSlider');
+  const toastEl = document.getElementById('toast');
+
+  let volumeToastTimer = null;
+  let toastTimer = null;
+
+  function showToast(msg) {
+    toastEl.textContent = msg;
+    toastEl.classList.remove('hidden');
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => toastEl.classList.add('hidden'), 2600);
+  }
+
+  function formatDuration(sec) {
+    if (!sec || !isFinite(sec)) return '0:00';
+    const s = Math.floor(sec);
+    const m = Math.floor(s / 60);
+    const r = s % 60;
+    return `${m}:${r < 10 ? '0' : ''}${r}`;
+  }
+
+  function formatGB(bytes) {
+    return (bytes / (1024 * 1024 * 1024)).toFixed(1);
+  }
+
+  function renderLibrary() {
+    const query = state.searchQuery.trim().toLowerCase();
+    const artists = state.library.artists || [];
+    let html = '';
+
+    let visibleAlbumsCount = 0;
+
+    artists.forEach((artist) => {
+      const filteredAlbums = artist.albums.filter((album) => {
+        if (state.filter === 'tosync' && !state.toSyncAlbumIds.has(album.id)) return false;
+        if (state.filter === 'onipod' && !state.onIpodAlbumIds.has(album.id)) return false;
+
+        if (!query) return true;
+        if (artist.name.toLowerCase().includes(query)) return true;
+        if (album.title.toLowerCase().includes(query)) return true;
+        return album.tracks.some((t) => t.title.toLowerCase().includes(query));
+      });
+
+      if (filteredAlbums.length === 0) return;
+      visibleAlbumsCount += filteredAlbums.length;
+
+      const metaParts = [];
+      if (artist.yearRange) metaParts.push(artist.yearRange);
+      metaParts.push(`${filteredAlbums.length} ${filteredAlbums.length === 1 ? 'album' : 'albums'}`);
+
+      html += `
+        <section class="artist-section">
+          <div class="artist-header">
+            <h2 class="artist-name">${escapeHtml(artist.name)}</h2>
+            <span class="artist-meta">${escapeHtml(metaParts.join(' · '))}</span>
+          </div>
+          <div class="album-grid">
+      `;
+
+      // Determine grid columns (5 on wide, 4 on narrower) so inline drawer sits cleanly under its row
+      const cols = window.innerWidth <= 1120 ? 4 : 5;
+      const expandedIdx = filteredAlbums.findIndex((a) => a.id === state.expandedAlbumId);
+      const insertAfterIdx = expandedIdx >= 0
+        ? Math.min(filteredAlbums.length - 1, Math.floor(expandedIdx / cols) * cols + (cols - 1))
+        : -1;
+
+      filteredAlbums.forEach((album, idx) => {
+        const isSelected = album.id === state.selectedAlbumId;
+        const isPlayingAlbum = state.currentAlbum && state.currentAlbum.id === album.id && state.isPlaying;
+        const isToSync = state.toSyncAlbumIds.has(album.id);
+        const dotClass = isPlayingAlbum ? 'playing' : (isToSync ? 'tosync' : '');
+        const showBadgeClass = album.showBadge ? 'show-badge' : '';
+        const coverSrc = album.artworkDataUrl || makeCoverSVG(album.title, album.artist, '#33363f', '#181a1f');
+
+        const yearText = album.year ? `${album.year} · ` : '';
+        const songWord = album.tracks.length === 1 ? 'song' : 'songs';
+
+        html += `
+          <article class="album-card ${isSelected ? 'selected' : ''} ${showBadgeClass}" data-album-id="${escapeAttr(album.id)}">
+            <div class="album-cover-wrap">
+              <img class="album-cover-img" src="${coverSrc}" alt="${escapeAttr(album.title)}" loading="lazy" />
+              <div class="album-format-overlay">
+                <div>${escapeHtml(album.formatLine1)}</div>
+                <div>${escapeHtml(album.formatLine2)}</div>
+                <div>${escapeHtml(album.totalSizeLabel)}</div>
+              </div>
+            </div>
+            <div class="album-info">
+              <div class="album-title">${escapeHtml(album.title)}</div>
+              <div class="album-subrow">
+                <span>${escapeHtml(yearText + album.tracks.length + ' ' + songWord)}</span>
+                <span class="album-sync-dot ${dotClass}"></span>
+              </div>
+            </div>
+          </article>
+        `;
+
+        if (idx === insertAfterIdx) {
+          html += renderAlbumDrawer(filteredAlbums[expandedIdx]);
+        }
+      });
+
+      html += `
+          </div>
+        </section>
+      `;
+    });
+
+    if (visibleAlbumsCount === 0) {
+      html = `<div class="empty-state">No matching albums or tracks found. Try another search or click ↑ to open a local music folder.</div>`;
+    }
+
+    libraryContent.innerHTML = html;
+
+    // Bind card events
+    libraryContent.querySelectorAll('.album-card').forEach((card) => {
+      card.addEventListener('click', () => {
+        const albumId = card.getAttribute('data-album-id');
+        state.selectedAlbumId = albumId;
+        state.expandedAlbumId = (state.expandedAlbumId === albumId) ? null : albumId;
+        renderLibrary();
+      });
+
+      card.addEventListener('dblclick', (e) => {
+        e.stopPropagation();
+        const albumId = card.getAttribute('data-album-id');
+        const album = findAlbumById(albumId);
+        if (album && album.tracks.length > 0) {
+          state.selectedAlbumId = albumId;
+          state.expandedAlbumId = albumId;
+          playAlbumAt(album, 0);
+        }
+      });
+    });
+
+    // Bind drawer events
+    const playAlbumBtn = libraryContent.querySelector('[data-action="play-album"]');
+    if (playAlbumBtn) {
+      playAlbumBtn.addEventListener('click', () => {
+        const album = findAlbumById(state.expandedAlbumId);
+        if (album && album.tracks.length > 0) playAlbumAt(album, 0);
+      });
+    }
+
+    const toggleSyncBtn = libraryContent.querySelector('[data-action="toggle-sync"]');
+    if (toggleSyncBtn) {
+      toggleSyncBtn.addEventListener('click', () => {
+        const id = state.expandedAlbumId;
+        if (!id) return;
+        if (state.toSyncAlbumIds.has(id)) {
+          state.toSyncAlbumIds.delete(id);
+        } else {
+          state.toSyncAlbumIds.add(id);
+        }
+        updateIpodPanel();
+        renderLibrary();
+      });
+    }
+
+    libraryContent.querySelectorAll('.track-row').forEach((row) => {
+      row.addEventListener('click', () => {
+        const trackIdx = parseInt(row.getAttribute('data-track-index'), 10);
+        const album = findAlbumById(state.expandedAlbumId);
+        if (album && album.tracks[trackIdx]) {
+          playAlbumAt(album, trackIdx);
+        }
+      });
+    });
+  }
+
+  function renderAlbumDrawer(album) {
+    if (!album) return '';
+    const coverSrc = album.artworkDataUrl || makeCoverSVG(album.title, album.artist, '#33363f', '#181a1f');
+    const isToSync = state.toSyncAlbumIds.has(album.id);
+
+    const tracksHtml = album.tracks.map((t, i) => {
+      const isCurrent = state.currentTrack && state.currentTrack.id === t.id;
+      const numLabel = isCurrent && state.isPlaying ? '▶' : (t.trackNumber || i + 1);
+      return `
+        <div class="track-row ${isCurrent ? 'playing' : ''}" data-track-index="${i}">
+          <span class="track-num">${numLabel}</span>
+          <span class="track-title">${escapeHtml(t.title)}</span>
+          <span class="track-format">${escapeHtml((t.formatLabel + ' ' + t.sampleRateLabel).replace(' /', ''))}</span>
+          <span class="track-duration">${formatDuration(t.duration)}</span>
+        </div>
+      `;
+    }).join('');
+
+    return `
+      <div class="album-drawer">
+        <div class="drawer-top">
+          <div class="drawer-meta">
+            <img class="drawer-thumb" src="${coverSrc}" alt="" />
+            <div>
+              <div class="drawer-title">${escapeHtml(album.title)}</div>
+              <div class="drawer-sub">${escapeHtml(album.artist)} ${album.year ? '· ' + album.year : ''} · ${album.tracks.length} songs · ${escapeHtml(album.totalSizeLabel)}</div>
+            </div>
+          </div>
+          <div class="drawer-actions">
+            <button class="drawer-btn secondary" data-action="toggle-sync">${isToSync ? '✓ Queued to Sync' : '+ To Sync'}</button>
+            <button class="drawer-btn primary" data-action="play-album">▶ Play Album</button>
+          </div>
+        </div>
+        <div class="track-list">${tracksHtml}</div>
+      </div>
+    `;
+  }
+
+  function findAlbumById(albumId) {
+    for (const artist of state.library.artists) {
+      const found = artist.albums.find((a) => a.id === albumId);
+      if (found) return found;
+    }
+    return null;
+  }
+
+  function parseLrcLyrics(raw) {
+    if (!raw) return [];
+    const lines = raw.split(/\r?\n/);
+    const parsed = [];
+    const lineTagRegex = /\[(\d{1,2}):(\d{2})(?:\.(\d{1,3}))?\]/g;
+    const wordTagRegex = /<(\d{1,2}):(\d{2})(?:\.(\d{1,3}))?>([^<]*)/g;
+
+    const toSeconds = (m, s, msStr = '0') =>
+      parseInt(m, 10) * 60 + parseInt(s, 10) + parseInt(msStr.padEnd(3, '0').slice(0, 3), 10) / 1000;
+
+    for (const line of lines) {
+      let match;
+      const times = [];
+      lineTagRegex.lastIndex = 0;
+      while ((match = lineTagRegex.exec(line)) !== null) {
+        times.push(toSeconds(match[1], match[2], match[3]));
+      }
+      const body = line.replace(lineTagRegex, '').trim();
+      if (!body) continue;
+
+      // Check for enhanced word-by-word <mm:ss.xx> tags
+      const words = [];
+      wordTagRegex.lastIndex = 0;
+      let wMatch;
+      while ((wMatch = wordTagRegex.exec(body)) !== null) {
+        const wt = toSeconds(wMatch[1], wMatch[2], wMatch[3]);
+        const chars = Array.from(wMatch[4]);
+        chars.forEach((ch) => words.push({ time: wt, char: ch }));
+      }
+
+      const plainText = body.replace(/<\d{1,2}:\d{2}(?:\.\d{1,3})?>/g, '').trim();
+      if (times.length > 0) {
+        times.forEach((t) => {
+          parsed.push({
+            time: t,
+            endTime: t + 3.5,
+            text: plainText,
+            chars: words.length > 0 ? words : null
+          });
+        });
+      } else if (!/^\[(ti|ar|al|by|offset):/i.test(line)) {
+        parsed.push({ time: null, endTime: null, text: plainText, chars: null });
+      }
+    }
+
+    if (parsed.some((p) => p.time !== null)) {
+      parsed.sort((a, b) => (a.time ?? 0) - (b.time ?? 0));
+      for (let i = 0; i < parsed.length; i++) {
+        const cur = parsed[i];
+        if (cur.time === null) continue;
+        const next = parsed[i + 1];
+        const maxDur = Math.max(0.8, Math.min(6.0, (next && next.time !== null ? next.time - cur.time : 4.0) * 0.92));
+        cur.endTime = cur.time + maxDur;
+        if (!cur.chars) {
+          const arr = Array.from(cur.text);
+          const step = maxDur / Math.max(1, arr.length);
+          cur.chars = arr.map((ch, idx) => ({
+            char: ch,
+            time: cur.time + idx * step
+          }));
+        }
+      }
+    }
+    return parsed;
+  }
+
+  function renderLyricsDrawer() {
+    if (!state.currentTrack) return;
+    if (!state.parsedLyrics.length) {
+      amLyricsScroll.innerHTML = '<div class="am-empty">暂无内嵌歌词</div>';
+      ipodNpLyric.textContent = '';
+      npDockLyricPreview.textContent = '暂无内嵌歌词';
+      return;
+    }
+
+    amLyricsScroll.innerHTML = state.parsedLyrics.map((item, idx) => {
+      const charSpans = (item.chars || Array.from(item.text).map((c) => ({ char: c })))
+        .map((c) => `<span class="am-char">${escapeHtml(c.char)}</span>`)
+        .join('');
+      return `<div class="am-line" data-lyric-idx="${idx}">${charSpans}</div>`;
+    }).join('');
+
+    amLyricsScroll.querySelectorAll('.am-line').forEach((el) => {
+      el.addEventListener('click', () => {
+        const idx = parseInt(el.getAttribute('data-lyric-idx'), 10);
+        const item = state.parsedLyrics[idx];
+        if (item && item.time !== null) {
+          seekTo(item.time);
+        }
+      });
+    });
+  }
+
+  function syncActiveLyric(currentTime) {
+    if (!state.parsedLyrics.length) return;
+    if (state.parsedLyrics[0].time === null) return;
+
+    let activeIdx = -1;
+    for (let i = 0; i < state.parsedLyrics.length; i++) {
+      if (state.parsedLyrics[i].time <= currentTime + 0.08) {
+        activeIdx = i;
+      } else {
+        break;
+      }
+    }
+
+    const lines = amLyricsScroll.querySelectorAll('.am-line');
+
+    if (activeIdx !== state.activeLyricIndex) {
+      state.activeLyricIndex = activeIdx;
+      const activeText = activeIdx >= 0 ? state.parsedLyrics[activeIdx].text : '';
+      ipodNpLyric.textContent = activeText;
+      npDockLyricPreview.textContent = activeText || (state.currentTrack?.title || '');
+
+      lines.forEach((el, idx) => {
+        const dist = Math.abs(idx - activeIdx);
+        el.classList.toggle('active', idx === activeIdx);
+        el.classList.toggle('near', dist === 1);
+        el.classList.toggle('far', dist >= 3);
+        if (idx !== activeIdx) {
+          const baseColor = idx < activeIdx ? 'rgba(255, 255, 255, 0.92)' : 'rgba(255, 255, 255, 0.32)';
+          el.querySelectorAll('.am-char').forEach((ch) => {
+            ch.style.color = baseColor;
+            ch.style.transform = 'translateY(0px)';
+            ch.style.textShadow = 'none';
+          });
+        }
+      });
+
+      if (activeIdx >= 0 && lines[activeIdx] && state.lyricsOverlayOpen) {
+        lines[activeIdx].scrollIntoView({ behavior: 'smooth', block: 'center' });
+      }
+    }
+
+    // Continuous 60fps word-by-word sweep with soft leading edge
+    if (activeIdx >= 0 && lines[activeIdx]) {
+      const lineData = state.parsedLyrics[activeIdx];
+      const charEls = lines[activeIdx].querySelectorAll('.am-char');
+      if (lineData.chars && charEls.length) {
+        const charDur = Math.max(0.18, (lineData.endTime - lineData.time) / Math.max(1, charEls.length));
+        const sweepWindow = Math.max(0.24, charDur * 1.8);
+
+        for (let c = 0; c < charEls.length; c++) {
+          const charTime = lineData.chars[c]?.time ?? lineData.time;
+          const rawP = (currentTime - charTime) / sweepWindow;
+          const p = Math.max(0, Math.min(1, rawP));
+          // Smoothstep easing
+          const eased = p * p * (3 - 2 * p);
+
+          const alpha = 0.32 + 0.68 * eased;
+          const lift = -2.0 * Math.sin(eased * Math.PI * 0.7);
+          const glow = eased > 0.05 && eased < 0.98 ? 14 * Math.sin(eased * Math.PI) : 0;
+
+          const el = charEls[c];
+          el.style.color = `rgba(255, 255, 255, ${alpha.toFixed(3)})`;
+          el.style.transform = `translateY(${lift.toFixed(2)}px)`;
+          el.style.textShadow = glow > 0.5 ? `0 0 ${glow.toFixed(1)}px rgba(255, 255, 255, 0.45)` : 'none';
+        }
+      }
+    }
+  }
+
+  function startLyricAnimationLoop() {
+    if (state.rafId) cancelAnimationFrame(state.rafId);
+    const tick = () => {
+      if (state.isPlaying && state.currentTrack && !state.currentTrack.isDemo) {
+        const elapsedSinceSync = (performance.now() - state.lastSyncTimestamp) / 1000;
+        const smoothTime = state.currentTime + Math.min(0.25, Math.max(0, elapsedSinceSync));
+        syncActiveLyric(smoothTime);
+      }
+      if (state.isPlaying) {
+        state.rafId = requestAnimationFrame(tick);
+      } else {
+        state.rafId = null;
+      }
+    };
+    state.rafId = requestAnimationFrame(tick);
+  }
+
+  function updatePlayingIndicators() {
+    const playingAlbumId = state.currentAlbum?.id || null;
+    const playingTrackId = state.currentTrack?.id || null;
+
+    libraryContent.querySelectorAll('.album-card').forEach((card) => {
+      const id = card.getAttribute('data-album-id');
+      const dot = card.querySelector('.album-sync-dot');
+      if (dot) {
+        dot.classList.toggle('playing', id === playingAlbumId && state.isPlaying);
+      }
+    });
+
+    libraryContent.querySelectorAll('.track-row').forEach((row) => {
+      const idx = parseInt(row.getAttribute('data-track-index'), 10);
+      const album = findAlbumById(state.expandedAlbumId);
+      const track = album?.tracks[idx];
+      const isCurrent = track && track.id === playingTrackId;
+      row.classList.toggle('playing', !!isCurrent);
+      const numEl = row.querySelector('.track-num');
+      if (numEl && track) {
+        numEl.textContent = (isCurrent && state.isPlaying) ? '▶' : (track.trackNumber || idx + 1);
+      }
+    });
+  }
+
+  function playAlbumAt(album, index) {
+    clearDemoTimer();
+    state.queue = album.tracks;
+    state.queueIndex = index;
+    state.currentAlbum = album;
+    const track = album.tracks[index];
+    state.currentTrack = track;
+    state.currentTime = 0;
+    state.lastSyncTimestamp = performance.now();
+    state.duration = track.duration || 0;
+    state.ipodScreenMode = 'playing';
+    state.parsedLyrics = parseLrcLyrics(track.lyrics);
+    state.activeLyricIndex = -1;
+    renderLyricsDrawer();
+
+    if (track.isDemo || !track.path) {
+      // Showcase mode soft feedback + simulated timer
+      state.isPlaying = true;
+      showToast(`Showcase: "${track.title}" — Open a local folder (⌘O) for real audio`);
+      startDemoPlaybackTimer();
+      updateIpodPanel();
+      updatePlayingIndicators();
+      return;
+    }
+
+    postNative({
+      action: 'playTrack',
+      path: track.path,
+      trackId: track.id,
+      duration: track.duration || 0
+    });
+    updateIpodPanel();
+    updatePlayingIndicators();
+  }
+
+  function startDemoPlaybackTimer() {
+    clearDemoTimer();
+    state.demoTimer = setInterval(() => {
+      if (!state.isPlaying) return;
+      state.currentTime += 0.5;
+      if (state.currentTime >= state.duration) {
+        nextTrack();
+      } else {
+        updateProgressUI();
+      }
+    }, 500);
+  }
+
+  function clearDemoTimer() {
+    if (state.demoTimer) {
+      clearInterval(state.demoTimer);
+      state.demoTimer = null;
+    }
+  }
+
+  function togglePlayPause() {
+    if (!state.currentTrack) {
+      const selected = findAlbumById(state.selectedAlbumId) || state.library.artists[0]?.albums[0];
+      if (selected && selected.tracks.length > 0) {
+        playAlbumAt(selected, 0);
+      }
+      return;
+    }
+    if (state.currentTrack.isDemo) {
+      state.isPlaying = !state.isPlaying;
+      updateIpodPanel();
+      updatePlayingIndicators();
+      return;
+    }
+    postNative({ action: 'togglePlayPause' });
+  }
+
+  function nextTrack() {
+    if (!state.queue.length) return;
+    const nextIdx = (state.queueIndex + 1) % state.queue.length;
+    playAlbumAt(state.currentAlbum, nextIdx);
+  }
+
+  function prevTrack() {
+    if (!state.queue.length) return;
+    if (state.currentTime > 3) {
+      seekTo(0);
+      return;
+    }
+    const prevIdx = (state.queueIndex - 1 + state.queue.length) % state.queue.length;
+    playAlbumAt(state.currentAlbum, prevIdx);
+  }
+
+  function seekTo(seconds) {
+    if (!state.currentTrack) return;
+    state.currentTime = Math.max(0, Math.min(seconds, state.duration));
+    if (!state.currentTrack.isDemo) {
+      postNative({ action: 'seek', time: state.currentTime });
+    }
+    updateProgressUI();
+  }
+
+  function updateIpodPanel() {
+    const totalSongs = state.library.totalSongs || 0;
+    const usedGB = state.library.isDemo ? 22.6 : parseFloat(formatGB(state.library.totalSizeBytes || 0));
+    const freeGB = Math.max(0, 120 - usedGB).toFixed(1);
+
+    ipodSongCount.textContent = totalSongs;
+    ipodUsedLabel.textContent = `songs · ${usedGB.toFixed(1)} GB used`;
+    ipodFreeLabel.textContent = `${freeGB} GB free`;
+
+    if (state.library.isDemo) {
+      onIpodCountEl.textContent = state.library.onIpodCount || 701;
+    } else {
+      onIpodCountEl.textContent = totalSongs;
+    }
+
+    const showPlaying = state.ipodScreenMode === 'playing' && state.currentTrack;
+    ipodSummaryView.classList.toggle('active', !showPlaying);
+    ipodPlayingView.classList.toggle('active', !!showPlaying);
+    ipodScreenTitle.textContent = showPlaying ? (state.isPlaying ? 'NOW PLAYING' : 'PAUSED') : 'MUSIC BRIDGE';
+
+    if (state.currentTrack) {
+      const coverSrc = state.currentTrack.artworkDataUrl || state.currentAlbum?.artworkDataUrl || '';
+      ipodNpArt.style.backgroundImage = coverSrc ? `url("${coverSrc}")` : 'none';
+      ipodNpTitle.textContent = state.currentTrack.title;
+      ipodNpArtist.textContent = state.currentTrack.artist;
+      ipodNpAlbum.textContent = state.currentTrack.album;
+
+      npDock.classList.remove('hidden');
+      const fallbackArt = makeCoverSVG(state.currentTrack.title, state.currentTrack.artist, '#33363f', '#181a1f');
+      const finalArt = coverSrc || fallbackArt;
+      npDockArt.src = finalArt;
+      npDockTitle.textContent = state.currentTrack.title;
+      npDockSub.textContent = `${state.currentTrack.artist} · ${state.currentTrack.album}`;
+      npPlayBtn.textContent = state.isPlaying ? '⏸' : '▶';
+      npLyricsToggle.classList.toggle('active', state.lyricsOverlayOpen);
+
+      amLyricsOverlay.classList.toggle('hidden', !state.lyricsOverlayOpen);
+      amLyricsBg.style.backgroundImage = `url("${finalArt}")`;
+      amCoverArt.src = finalArt;
+      amCoverArt.classList.toggle('playing', state.isPlaying);
+      amTrackTitle.textContent = state.currentTrack.title;
+      amTrackArtist.textContent = `${state.currentTrack.artist} — ${state.currentTrack.album}`;
+      amTrackBadge.textContent = `${state.currentTrack.formatLabel} ${state.currentTrack.sampleRateLabel}`.replace(' /', '');
+      amPlayBtn.textContent = state.isPlaying ? '⏸' : '▶';
+
+      updateProgressUI();
+    } else {
+      npDock.classList.add('hidden');
+      amLyricsOverlay.classList.add('hidden');
+    }
+
+    // Bottom Sync / Playback Caption
+    if (state.currentTrack && state.isPlaying) {
+      syncLine1.textContent = `Playing · ${state.currentTrack.title}`;
+      syncLine2.textContent = `${formatDuration(state.currentTime)} / ${formatDuration(state.duration)} · ${state.currentTrack.artist}`;
+      syncActionBtn.textContent = 'Pause';
+      syncActionBtn.classList.add('active-dark');
+    } else if (state.toSyncAlbumIds.size > 0) {
+      syncLine1.textContent = `${state.toSyncAlbumIds.size} album(s) queued to sync`;
+      syncLine2.textContent = `${freeGB} GB free after sync`;
+      syncActionBtn.textContent = `Sync (${state.toSyncAlbumIds.size})`;
+      syncActionBtn.classList.add('active-dark');
+    } else {
+      syncLine1.textContent = 'Nothing new to sync';
+      syncLine2.textContent = `${freeGB} GB free after sync`;
+      syncActionBtn.textContent = state.currentTrack ? 'Resume' : 'All synced';
+      syncActionBtn.classList.toggle('active-dark', !!state.currentTrack);
+    }
+
+    if (!state.currentTrack) {
+      const pct = Math.min(100, Math.max(4, (usedGB / 120) * 100));
+      storageBarFill.style.width = `${pct}%`;
+    }
+  }
+
+  function updateProgressUI() {
+    const dur = state.duration || 1;
+    const pct = Math.min(100, Math.max(0, (state.currentTime / dur) * 100));
+    ipodNpBarFill.style.width = `${pct}%`;
+    ipodTimeElapsed.textContent = formatDuration(state.currentTime);
+    ipodTimeRemaining.textContent = `-${formatDuration(Math.max(0, dur - state.currentTime))}`;
+
+    amProgressFill.style.width = `${pct}%`;
+    amTimeElapsed.textContent = formatDuration(state.currentTime);
+    amTimeRemaining.textContent = `-${formatDuration(Math.max(0, dur - state.currentTime))}`;
+
+    if (state.currentTrack && state.isPlaying) {
+      storageBarFill.style.width = `${pct}%`;
+      syncLine2.textContent = `${formatDuration(state.currentTime)} / ${formatDuration(state.duration)} · ${state.currentTrack.artist}`;
+    }
+    if (!state.isPlaying || state.currentTrack?.isDemo) {
+      syncActiveLyric(state.currentTime);
+    }
+  }
+
+  function showVolumeOverlay(vol) {
+    ipodVolFill.style.width = `${Math.round(vol * 100)}%`;
+    ipodVolumeOverlay.classList.add('visible');
+    clearTimeout(volumeToastTimer);
+    volumeToastTimer = setTimeout(() => ipodVolumeOverlay.classList.remove('visible'), 1100);
+  }
+
+  // Event Listeners
+  document.querySelectorAll('.nav-tab').forEach((tab) => {
+    tab.addEventListener('click', () => {
+      document.querySelectorAll('.nav-tab').forEach((t) => t.classList.remove('active'));
+      tab.classList.add('active');
+      if (tab.dataset.tab === 'ipod') {
+        state.ipodScreenMode = state.currentTrack ? 'playing' : 'summary';
+        updateIpodPanel();
+      }
+    });
+  });
+
+  document.querySelectorAll('.filter-pill').forEach((pill) => {
+    pill.addEventListener('click', () => {
+      document.querySelectorAll('.filter-pill').forEach((p) => p.classList.remove('active'));
+      pill.classList.add('active');
+      state.filter = pill.dataset.filter;
+      renderLibrary();
+    });
+  });
+
+  searchInput.addEventListener('input', (e) => {
+    state.searchQuery = e.target.value;
+    renderLibrary();
+  });
+
+  document.getElementById('openFolderBtn').addEventListener('click', () => postNative({ action: 'openFolder' }));
+  document.getElementById('folderStatusBtn').addEventListener('click', () => postNative({ action: 'openFolder' }));
+  document.getElementById('ejectBtn').addEventListener('click', () => postNative({ action: 'openFolder' }));
+  document.getElementById('browseFolderBtn').addEventListener('click', () => {
+    settingsPopover.classList.add('hidden');
+    postNative({ action: 'openFolder' });
+  });
+
+  document.getElementById('rescanBtn').addEventListener('click', () => {
+    settingsPopover.classList.add('hidden');
+    postNative({ action: 'rescanFolder', path: state.library.folderPath || '' });
+  });
+
+  document.getElementById('settingsBtn').addEventListener('click', () => {
+    settingsPopover.classList.toggle('hidden');
+  });
+  document.getElementById('closeSettingsBtn').addEventListener('click', () => {
+    settingsPopover.classList.add('hidden');
+  });
+  settingsPopover.addEventListener('click', (e) => {
+    if (e.target === settingsPopover) settingsPopover.classList.add('hidden');
+  });
+
+  volumeSlider.addEventListener('input', (e) => {
+    state.volume = parseInt(e.target.value, 10) / 100;
+    postNative({ action: 'setVolume', volume: state.volume });
+    showVolumeOverlay(state.volume);
+  });
+
+  // iPod Click Wheel Controls
+  document.getElementById('wheelMenuBtn').addEventListener('click', () => {
+    if (state.currentTrack) {
+      state.ipodScreenMode = state.ipodScreenMode === 'playing' ? 'summary' : 'playing';
+      updateIpodPanel();
+    } else {
+      showToast('Select an album or track to view Now Playing');
+    }
+  });
+  document.getElementById('wheelPlayBtn').addEventListener('click', togglePlayPause);
+  document.getElementById('wheelCenterBtn').addEventListener('click', togglePlayPause);
+  document.getElementById('wheelPrevBtn').addEventListener('click', prevTrack);
+  document.getElementById('wheelNextBtn').addEventListener('click', nextTrack);
+
+  npPlayBtn.addEventListener('click', togglePlayPause);
+  npPrevBtn.addEventListener('click', prevTrack);
+  npNextBtn.addEventListener('click', nextTrack);
+  const toggleAmLyrics = () => {
+    state.lyricsOverlayOpen = !state.lyricsOverlayOpen;
+    updateIpodPanel();
+    if (state.lyricsOverlayOpen) {
+      const activeLine = amLyricsScroll.querySelector('.am-line.active');
+      if (activeLine) activeLine.scrollIntoView({ behavior: 'auto', block: 'center' });
+    }
+  };
+  npLyricsToggle.addEventListener('click', toggleAmLyrics);
+  npDockArt.addEventListener('click', toggleAmLyrics);
+  amCloseBtn.addEventListener('click', () => {
+    state.lyricsOverlayOpen = false;
+    updateIpodPanel();
+  });
+  amPlayBtn.addEventListener('click', togglePlayPause);
+  amPrevBtn.addEventListener('click', prevTrack);
+  amNextBtn.addEventListener('click', nextTrack);
+  amProgressWrap.addEventListener('click', (e) => {
+    if (!state.currentTrack || !state.duration) return;
+    const rect = amProgressWrap.getBoundingClientRect();
+    const pct = Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width));
+    seekTo(pct * state.duration);
+  });
+
+  document.getElementById('clickWheel').addEventListener('wheel', (e) => {
+    e.preventDefault();
+    const delta = e.deltaY < 0 ? 0.04 : -0.04;
+    state.volume = Math.max(0, Math.min(1, state.volume + delta));
+    volumeSlider.value = Math.round(state.volume * 100);
+    postNative({ action: 'setVolume', volume: state.volume });
+    showVolumeOverlay(state.volume);
+  }, { passive: false });
+
+  ipodProgressWrap.addEventListener('click', (e) => {
+    if (!state.currentTrack || !state.duration) return;
+    const rect = ipodProgressWrap.getBoundingClientRect();
+    const pct = Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width));
+    seekTo(pct * state.duration);
+  });
+
+  storageBarWrap.addEventListener('click', (e) => {
+    if (!state.currentTrack || !state.duration) return;
+    const rect = storageBarWrap.getBoundingClientRect();
+    const pct = Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width));
+    seekTo(pct * state.duration);
+  });
+
+  syncActionBtn.addEventListener('click', () => {
+    if (state.currentTrack) {
+      togglePlayPause();
+    } else if (state.toSyncAlbumIds.size > 0) {
+      state.toSyncAlbumIds.forEach((id) => state.onIpodAlbumIds.add(id));
+      state.toSyncAlbumIds.clear();
+      showToast('Synced to iPod classic (2008)');
+      updateIpodPanel();
+      renderLibrary();
+    } else {
+      postNative({ action: 'openFolder' });
+    }
+  });
+
+  // Keyboard shortcuts
+  window.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape' && state.lyricsOverlayOpen) {
+      state.lyricsOverlayOpen = false;
+      updateIpodPanel();
+      return;
+    }
+    if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'f') {
+      e.preventDefault();
+      searchInput.focus();
+      searchInput.select();
+      return;
+    }
+    if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'o') {
+      e.preventDefault();
+      postNative({ action: 'openFolder' });
+      return;
+    }
+    if (document.activeElement === searchInput) return;
+
+    if (e.code === 'Space') {
+      e.preventDefault();
+      togglePlayPause();
+    } else if (e.code === 'ArrowRight') {
+      nextTrack();
+    } else if (e.code === 'ArrowLeft') {
+      prevTrack();
+    }
+  });
+
+  window.addEventListener('resize', () => {
+    if (state.expandedAlbumId) renderLibrary();
+  });
+
+  // Native Events from Swift
+  window.onNativeEvent = (event, payload) => {
+    switch (event) {
+      case 'scanStarted':
+        showToast('Scanning local music folder…');
+        break;
+      case 'libraryLoaded':
+        if (payload && payload.totalSongs > 0) {
+          state.library = payload;
+          state.library.isDemo = false;
+          state.expandedAlbumId = null;
+          state.selectedAlbumId = payload.artists[0]?.albums[0]?.id || null;
+          state.onIpodAlbumIds.clear();
+          payload.artists.forEach((ar) => ar.albums.forEach((al) => state.onIpodAlbumIds.add(al.id)));
+
+          const folderName = payload.folderPath ? payload.folderPath.split('/').pop() : 'Local Music';
+          libraryStatusDot.classList.add('local-active');
+          libraryStatusLabel.textContent = folderName || 'Local Library';
+          currentFolderPathEl.textContent = payload.folderPath || 'Local Files';
+
+          showToast(`Loaded ${payload.totalSongs} songs`);
+          renderLibrary();
+          updateIpodPanel();
+        } else {
+          showToast('No supported audio files found in that folder');
+        }
+        break;
+      case 'noLocalMusicYet':
+        // Keep showcase library visible until user picks a folder
+        break;
+      case 'playbackTime':
+        state.currentTime = payload.currentTime || 0;
+        state.lastSyncTimestamp = performance.now();
+        if (payload.duration > 0) state.duration = payload.duration;
+        updateProgressUI();
+        break;
+      case 'playbackState':
+        state.isPlaying = !!payload.isPlaying;
+        if (state.isPlaying) {
+          state.lastSyncTimestamp = performance.now();
+          startLyricAnimationLoop();
+        }
+        updateIpodPanel();
+        updatePlayingIndicators();
+        break;
+      case 'trackFinished':
+        nextTrack();
+        break;
+      case 'playbackError':
+        showToast(payload.message || 'Playback error');
+        break;
+    }
+  };
+
+  function escapeHtml(str) {
+    return String(str || '').replace(/[&<>"']/g, (m) => ({
+      '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
+    }[m]));
+  }
+
+  function escapeAttr(str) {
+    return escapeHtml(str);
+  }
+
+  // Initial render
+  renderLibrary();
+  updateIpodPanel();
+  postNative({ action: 'ready' });
+})();

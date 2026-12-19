@@ -1,0 +1,272 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Music Bridge</title>
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <div class="app-shell">
+    <!-- Top Header / Toolbar -->
+    <header class="topbar" id="topbar">
+      <div class="topbar-left">
+        <nav class="nav-tabs" aria-label="Primary">
+          <button class="nav-tab active" data-tab="library">Library</button>
+          <button class="nav-tab" data-tab="ipod">iPod</button>
+        </nav>
+
+        <div class="search-pill" id="searchPill">
+          <svg class="search-icon" viewBox="0 0 16 16" fill="none">
+            <path d="M6.8 9.2L9.2 6.8M5.4 10.6L4.2 11.8C3.2 12.8 1.6 12.8 0.6 11.8C-0.4 10.8 -0.4 9.2 0.6 8.2L3.2 5.6C4.2 4.6 5.8 4.6 6.8 5.6M10.6 5.4L11.8 4.2C12.8 3.2 12.8 1.6 11.8 0.6C10.8 -0.4 9.2 -0.4 8.2 0.6L5.6 3.2" stroke="currentColor" stroke-width="1.35" stroke-linecap="round" transform="translate(2 2) scale(0.85)"/>
+          </svg>
+          <input
+            type="text"
+            id="searchInput"
+            placeholder="Search local music or paste folder path"
+            autocomplete="off"
+            spellcheck="false"
+          />
+          <span class="shortcut-hint" id="shortcutHint">⌘F</span>
+        </div>
+
+        <div class="filter-pills" role="tablist">
+          <button class="filter-pill active" data-filter="all">All</button>
+          <button class="filter-pill" data-filter="tosync">To sync</button>
+          <button class="filter-pill" data-filter="onipod">On iPod <span id="onIpodCount">701</span></button>
+        </div>
+
+        <button class="icon-btn upload-btn" id="openFolderBtn" title="Open Local Music Folder (⌘O)">
+          <svg viewBox="0 0 16 16" fill="none">
+            <path d="M8 12.5V3.5M8 3.5L4.5 7M8 3.5L11.5 7" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/>
+          </svg>
+        </button>
+      </div>
+
+      <div class="topbar-right">
+        <button class="account-pill" id="folderStatusBtn" title="Choose Local Music Folder">
+          <span class="status-dot" id="libraryStatusDot"></span>
+          <span id="libraryStatusLabel">Apple ID</span>
+        </button>
+        <button class="icon-btn settings-btn" id="settingsBtn" title="Settings">
+          <svg viewBox="0 0 18 18" fill="none">
+            <path d="M7.5 2.25H10.5L11.1 4.05C11.55 4.22 11.98 4.46 12.37 4.76L14.2 4.18L15.7 6.78L14.25 8.05C14.3 8.36 14.33 8.68 14.33 9C14.33 9.32 14.3 9.64 14.25 9.95L15.7 11.22L14.2 13.82L12.37 13.24C11.98 13.54 11.55 13.78 11.1 13.95L10.5 15.75H7.5L6.9 13.95C6.45 13.78 6.02 13.54 5.63 13.24L3.8 13.82L2.3 11.22L3.75 9.95C3.7 9.64 3.67 9.32 3.67 9C3.67 8.68 3.7 8.36 3.75 8.05L2.3 6.78L3.8 4.18L5.63 4.76C6.02 4.46 6.45 4.22 6.9 4.05L7.5 2.25Z" stroke="currentColor" stroke-width="1.35" stroke-linejoin="round"/>
+            <circle cx="9" cy="9" r="2.25" stroke="currentColor" stroke-width="1.35"/>
+          </svg>
+        </button>
+      </div>
+    </header>
+
+    <!-- Main Workspace -->
+    <main class="workspace">
+      <!-- Left Scrollable Library -->
+      <section class="library-pane" id="libraryPane">
+        <div class="library-content" id="libraryContent">
+          <!-- Artist sections rendered dynamically -->
+        </div>
+
+        <!-- Sleek Frosted Now Playing Dock (visible during playback) -->
+        <div class="np-dock hidden" id="npDock">
+          <div class="np-dock-main">
+            <img class="np-dock-art" id="npDockArt" src="" alt="" title="Open Apple Music Lyrics" />
+            <div class="np-dock-info">
+              <div class="np-dock-title" id="npDockTitle">—</div>
+              <div class="np-dock-sub" id="npDockSub">—</div>
+            </div>
+            <div class="np-dock-lyric-preview" id="npDockLyricPreview"></div>
+            <div class="np-dock-controls">
+              <button class="np-ctrl-btn" id="npPrevBtn" title="Previous">⏮</button>
+              <button class="np-ctrl-btn primary" id="npPlayBtn" title="Play / Pause">▶</button>
+              <button class="np-ctrl-btn" id="npNextBtn" title="Next">⏭</button>
+              <button class="np-ctrl-btn lyrics-toggle" id="npLyricsToggle" title="Apple Music Lyrics">词</button>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- Right iPod Classic Sidebar -->
+      <aside class="ipod-pane" id="ipodPane">
+        <div class="ipod-unit">
+          <div class="ipod-body">
+            <div class="ipod-screen" id="ipodScreen">
+              <div class="ipod-screen-glare"></div>
+              <div class="ipod-screen-header">
+                <span class="ipod-screen-title" id="ipodScreenTitle">MUSIC BRIDGE</span>
+                <span class="ipod-battery" aria-label="Battery Full">
+                  <span class="ipod-battery-fill"></span>
+                  <span class="ipod-battery-cap"></span>
+                </span>
+              </div>
+
+              <!-- Idle / Summary View -->
+              <div class="ipod-view ipod-summary-view active" id="ipodSummaryView">
+                <div class="ipod-big-count" id="ipodSongCount">993</div>
+                <div class="ipod-used-label" id="ipodUsedLabel">songs · 22.6 GB used</div>
+                <div class="ipod-summary-footer">
+                  <span id="ipodSyncStatus">Up to date</span>
+                  <span id="ipodFreeLabel">97.2 GB free</span>
+                </div>
+              </div>
+
+              <!-- Now Playing View -->
+              <div class="ipod-view ipod-playing-view" id="ipodPlayingView">
+                <div class="ipod-np-top">
+                  <div class="ipod-np-art" id="ipodNpArt"></div>
+                  <div class="ipod-np-meta">
+                    <div class="ipod-np-title" id="ipodNpTitle">Not Playing</div>
+                    <div class="ipod-np-artist" id="ipodNpArtist">Select a track</div>
+                    <div class="ipod-np-album" id="ipodNpAlbum"></div>
+                  </div>
+                </div>
+                <div class="ipod-np-lyric" id="ipodNpLyric"></div>
+                <div class="ipod-np-progress-wrap" id="ipodProgressWrap">
+                  <div class="ipod-np-bar">
+                    <div class="ipod-np-bar-fill" id="ipodNpBarFill"></div>
+                  </div>
+                  <div class="ipod-np-times">
+                    <span id="ipodTimeElapsed">0:00</span>
+                    <span id="ipodTimeRemaining">-0:00</span>
+                  </div>
+                </div>
+              </div>
+
+              <!-- Volume Overlay on iPod Screen -->
+              <div class="ipod-volume-overlay" id="ipodVolumeOverlay">
+                <div class="ipod-vol-label">Volume</div>
+                <div class="ipod-vol-bar">
+                  <div class="ipod-vol-fill" id="ipodVolFill"></div>
+                </div>
+              </div>
+            </div>
+
+            <!-- Click Wheel -->
+            <div class="click-wheel" id="clickWheel" title="Click buttons or scroll to adjust volume">
+              <button class="wheel-btn wheel-menu" id="wheelMenuBtn" title="Toggle iPod Screen View">MENU</button>
+              <button class="wheel-btn wheel-prev" id="wheelPrevBtn" title="Previous Track">
+                <svg viewBox="0 0 18 12" fill="currentColor">
+                  <rect x="1" y="1" width="2" height="10" rx="0.5"/>
+                  <path d="M10 6L17 1V11L10 6Z"/>
+                  <path d="M3 6L10 1V11L3 6Z"/>
+                </svg>
+              </button>
+              <button class="wheel-btn wheel-next" id="wheelNextBtn" title="Next Track">
+                <svg viewBox="0 0 18 12" fill="currentColor">
+                  <rect x="15" y="1" width="2" height="10" rx="0.5"/>
+                  <path d="M8 6L1 1V11L8 6Z"/>
+                  <path d="M15 6L8 1V11L15 6Z"/>
+                </svg>
+              </button>
+              <button class="wheel-btn wheel-play" id="wheelPlayBtn" title="Play / Pause">
+                <svg viewBox="0 0 22 12" fill="currentColor">
+                  <path d="M2 1L10 6L2 11V1Z"/>
+                  <rect x="13" y="1.5" width="2.4" height="9" rx="0.5"/>
+                  <rect x="17.5" y="1.5" width="2.4" height="9" rx="0.5"/>
+                </svg>
+              </button>
+              <button class="wheel-center" id="wheelCenterBtn" title="Play / Pause"></button>
+            </div>
+          </div>
+
+          <div class="ipod-caption">
+            <div class="ipod-model">iPod classic (2008)</div>
+            <div class="ipod-specs">Silver · 120 GB</div>
+
+            <div class="storage-bar-wrap" id="storageBarWrap" title="Click to seek when playing">
+              <div class="storage-bar-fill" id="storageBarFill" style="width: 19%"></div>
+            </div>
+
+            <div class="sync-details">
+              <div id="syncLine1">Nothing new to sync</div>
+              <div id="syncLine2">97.2 GB free after sync</div>
+            </div>
+
+            <button class="sync-action-btn" id="syncActionBtn">All synced</button>
+
+            <button class="eject-btn" id="ejectBtn" title="Open Local Music Folder">
+              <svg viewBox="0 0 12 12" fill="currentColor">
+                <path d="M6 2L11 7.5H1L6 2Z"/>
+                <rect x="1.5" y="9" width="9" height="1.5" rx="0.5"/>
+              </svg>
+              <span>Eject</span>
+            </button>
+          </div>
+        </div>
+      </aside>
+    </main>
+
+    <!-- Apple Music-Style Immersive Word-by-Word Lyrics View -->
+    <div class="am-lyrics-overlay hidden" id="amLyricsOverlay">
+      <div class="am-lyrics-bg" id="amLyricsBg"></div>
+      <div class="am-lyrics-scrim"></div>
+      <button class="am-close-btn" id="amCloseBtn" title="Close Lyrics (Esc)">✕</button>
+
+      <div class="am-lyrics-layout">
+        <div class="am-left-col">
+          <img class="am-cover-art" id="amCoverArt" src="" alt="" />
+          <div class="am-track-meta">
+            <div class="am-track-title" id="amTrackTitle">—</div>
+            <div class="am-track-artist" id="amTrackArtist">—</div>
+            <div class="am-track-badge" id="amTrackBadge"></div>
+          </div>
+          <div class="am-progress-wrap" id="amProgressWrap">
+            <div class="am-progress-bar">
+              <div class="am-progress-fill" id="amProgressFill"></div>
+            </div>
+            <div class="am-progress-times">
+              <span id="amTimeElapsed">0:00</span>
+              <span id="amTimeRemaining">-0:00</span>
+            </div>
+          </div>
+          <div class="am-controls">
+            <button class="am-ctrl" id="amPrevBtn">⏮</button>
+            <button class="am-ctrl play" id="amPlayBtn">▶</button>
+            <button class="am-ctrl" id="amNextBtn">⏭</button>
+          </div>
+        </div>
+
+        <div class="am-right-col">
+          <div class="am-lyrics-scroll" id="amLyricsScroll"></div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Settings Popover -->
+    <div class="popover-backdrop hidden" id="settingsPopover">
+      <div class="popover-card">
+        <div class="popover-header">
+          <span>Music Bridge Settings</span>
+          <button class="popover-close" id="closeSettingsBtn">✕</button>
+        </div>
+        <div class="popover-body">
+          <div class="setting-row">
+            <div>
+              <div class="setting-title">Local Music Folder</div>
+              <div class="setting-sub" id="currentFolderPath">Showcase Library (Drop folder or click Browse)</div>
+            </div>
+            <button class="setting-btn" id="browseFolderBtn">Browse…</button>
+          </div>
+          <div class="setting-row">
+            <div>
+              <div class="setting-title">Rescan Library</div>
+              <div class="setting-sub">Refresh tracks, album art & lossless metadata</div>
+            </div>
+            <button class="setting-btn" id="rescanBtn">Rescan</button>
+          </div>
+          <div class="setting-row">
+            <div>
+              <div class="setting-title">Volume</div>
+              <div class="setting-sub">Native AVPlayer output level</div>
+            </div>
+            <input type="range" id="volumeSlider" min="0" max="100" value="85" />
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Toast Notification -->
+    <div class="toast hidden" id="toast"></div>
+  </div>
+
+  <script src="app.js"></script>
+</body>
+</html>
