@@ -107,6 +107,8 @@
   const state = {
     library: { folderPath: '', totalSongs: 0, totalSizeBytes: 0, artists: [] },
     hasLoadedOnce: false,
+    activeTab: 'library', // 'library' | 'songs' | 'ipod'
+    songsSort: 'artist', // 'artist' | 'artist-album'
     selectedAlbumId: null,
     expandedAlbumId: null,
     filter: 'all', // 'all' | 'tosync' | 'onipod'
@@ -239,6 +241,11 @@
       `;
       const btn = document.getElementById('welcomeOpenBtn');
       if (btn) btn.addEventListener('click', () => postNative({ action: 'openFolder' }));
+      return;
+    }
+
+    if (state.activeTab === 'songs') {
+      renderSongsView();
       return;
     }
 
@@ -498,6 +505,129 @@
     `;
   }
 
+  function getFlattenedSongs() {
+    const query = state.searchQuery.trim().toLowerCase();
+    const items = [];
+
+    (state.library.artists || []).forEach((artist) => {
+      artist.albums.forEach((album) => {
+        if (state.filter === 'tosync' && !state.toSyncAlbumIds.has(album.id)) return;
+        if (state.filter === 'onipod' && !state.onIpodAlbumIds.has(album.id)) return;
+
+        album.tracks.forEach((track) => {
+          if (query) {
+            const hay = `${track.title} ${track.artist} ${track.album}`.toLowerCase();
+            if (!hay.includes(query)) return;
+          }
+          items.push({ track, album });
+        });
+      });
+    });
+
+    const cmpStr = (a, b) => String(a || '').localeCompare(String(b || ''), 'zh-Hans-CN', { numeric: true });
+
+    items.sort((a, b) => {
+      const artistDiff = cmpStr(a.track.artist, b.track.artist);
+      if (artistDiff !== 0) return artistDiff;
+
+      if (state.songsSort === 'artist-album') {
+        const yearA = a.album.year || '';
+        const yearB = b.album.year || '';
+        if (yearA !== yearB) {
+          if (!yearA) return 1;
+          if (!yearB) return -1;
+          return yearA.localeCompare(yearB);
+        }
+        const albumDiff = cmpStr(a.track.album, b.track.album);
+        if (albumDiff !== 0) return albumDiff;
+        if (a.track.trackNumber !== b.track.trackNumber) {
+          return (a.track.trackNumber || 0) - (b.track.trackNumber || 0);
+        }
+      }
+
+      return cmpStr(a.track.title, b.track.title);
+    });
+
+    return items;
+  }
+
+  function renderSongsView() {
+    const items = getFlattenedSongs();
+    const countLabel = `${items.length} ${items.length === 1 ? 'song' : 'songs'}`;
+
+    const rowsHtml = items.length === 0
+      ? `<div class="empty-state">No matching songs found.</div>`
+      : items.map(({ track, album }, idx) => {
+          const isCurrent = state.currentTrack && state.currentTrack.id === track.id;
+          const idxLabel = (isCurrent && state.isPlaying) ? '▶' : (idx + 1);
+          const coverSrc = track.artworkDataUrl || album.artworkDataUrl || makeCoverSVG(album.title, track.artist, '#33363f', '#181a1f');
+          const fmt = `${track.formatLabel} ${track.sampleRateLabel}`.replace(' /', '');
+          return `
+            <div class="song-row ${isCurrent ? 'playing' : ''}" data-song-index="${idx}" data-track-id="${escapeAttr(track.id)}">
+              <span class="song-idx">${idxLabel}</span>
+              <div class="song-main">
+                <img class="song-thumb" src="${coverSrc}" alt="" loading="lazy" />
+                <span class="song-name">${escapeHtml(track.title)}</span>
+              </div>
+              <span class="song-artist">${escapeHtml(track.artist)}</span>
+              <span class="song-album">${escapeHtml(track.album)}</span>
+              <span class="song-format">${escapeHtml(fmt)}</span>
+              <span class="song-dur">${formatDuration(track.duration)}</span>
+            </div>
+          `;
+        }).join('');
+
+    libraryContent.innerHTML = `
+      <section class="songs-view">
+        <div class="songs-header">
+          <div class="songs-title-wrap">
+            <h2 class="songs-title">Songs</h2>
+            <span class="songs-count">${escapeHtml(countLabel)}</span>
+          </div>
+          <div class="songs-sort-bar">
+            <span class="songs-sort-label">Sort by</span>
+            <div class="songs-sort-pills">
+              <button class="songs-sort-pill ${state.songsSort === 'artist' ? 'active' : ''}" data-sort="artist">歌手</button>
+              <button class="songs-sort-pill ${state.songsSort === 'artist-album' ? 'active' : ''}" data-sort="artist-album">歌手 / 专辑</button>
+            </div>
+          </div>
+        </div>
+        <div class="songs-table">
+          <div class="songs-table-head">
+            <span style="text-align:center">#</span>
+            <span>Title</span>
+            <span>Artist</span>
+            <span>Album</span>
+            <span>Format</span>
+            <span style="text-align:right">Time</span>
+          </div>
+          <div class="songs-table-body">
+            ${rowsHtml}
+          </div>
+        </div>
+      </section>
+    `;
+
+    libraryContent.querySelectorAll('.songs-sort-pill').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const nextSort = btn.getAttribute('data-sort');
+        if (nextSort && nextSort !== state.songsSort) {
+          state.songsSort = nextSort;
+          renderSongsView();
+        }
+      });
+    });
+
+    libraryContent.querySelectorAll('.song-row').forEach((row) => {
+      row.addEventListener('click', () => {
+        const idx = parseInt(row.getAttribute('data-song-index'), 10);
+        if (items[idx]) {
+          playQueueAt(items, idx);
+        }
+      });
+    });
+  }
+
   function findAlbumById(albumId) {
     for (const artist of state.library.artists) {
       const found = artist.albums.find((a) => a.id === albumId);
@@ -716,14 +846,26 @@
         numEl.textContent = (isCurrent && state.isPlaying) ? '▶' : (track.trackNumber || idx + 1);
       }
     });
+
+    libraryContent.querySelectorAll('.song-row').forEach((row) => {
+      const idx = parseInt(row.getAttribute('data-song-index'), 10);
+      const tid = row.getAttribute('data-track-id');
+      const isCurrent = tid && tid === playingTrackId;
+      row.classList.toggle('playing', !!isCurrent);
+      const numEl = row.querySelector('.song-idx');
+      if (numEl) {
+        numEl.textContent = (isCurrent && state.isPlaying) ? '▶' : (idx + 1);
+      }
+    });
   }
 
-  function playAlbumAt(album, index) {
+  function playQueueAt(items, index) {
+    if (!items || !items[index]) return;
     clearDemoTimer();
-    state.queue = album.tracks;
+    state.queue = items;
     state.queueIndex = index;
+    const { track, album } = items[index];
     state.currentAlbum = album;
-    const track = album.tracks[index];
     state.currentTrack = track;
     state.currentTime = 0;
     state.lastSyncTimestamp = performance.now();
@@ -734,7 +876,6 @@
     renderLyricsDrawer();
 
     if (track.isDemo || !track.path) {
-      // Showcase mode soft feedback + simulated timer
       state.isPlaying = true;
       showToast(`Showcase: "${track.title}" — Open a local folder (⌘O) for real audio`);
       startDemoPlaybackTimer();
@@ -751,6 +892,11 @@
     });
     updateIpodPanel();
     updatePlayingIndicators();
+  }
+
+  function playAlbumAt(album, index) {
+    const items = album.tracks.map((track) => ({ track, album }));
+    playQueueAt(items, index);
   }
 
   function startDemoPlaybackTimer() {
@@ -793,7 +939,7 @@
   function nextTrack() {
     if (!state.queue.length) return;
     const nextIdx = (state.queueIndex + 1) % state.queue.length;
-    playAlbumAt(state.currentAlbum, nextIdx);
+    playQueueAt(state.queue, nextIdx);
   }
 
   function prevTrack() {
@@ -803,7 +949,7 @@
       return;
     }
     const prevIdx = (state.queueIndex - 1 + state.queue.length) % state.queue.length;
-    playAlbumAt(state.currentAlbum, prevIdx);
+    playQueueAt(state.queue, prevIdx);
   }
 
   function seekTo(seconds) {
@@ -939,9 +1085,13 @@
     tab.addEventListener('click', () => {
       document.querySelectorAll('.nav-tab').forEach((t) => t.classList.remove('active'));
       tab.classList.add('active');
-      if (tab.dataset.tab === 'ipod') {
+      const targetTab = tab.dataset.tab;
+      if (targetTab === 'ipod') {
         state.ipodScreenMode = state.currentTrack ? 'playing' : 'summary';
         updateIpodPanel();
+      } else {
+        state.activeTab = targetTab;
+        renderLibrary();
       }
     });
   });
