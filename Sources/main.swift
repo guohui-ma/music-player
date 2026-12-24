@@ -290,6 +290,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler
         emitToJS(event: "trackFinished", payload: [:])
     }
 
+    func audioEngineDidUpdateSpectrum(_ bands: [Double]) {
+        emitToJS(event: "audioSpectrum", payload: ["bands": bands])
+    }
+
     func audioEngineDidError(_ message: String) {
         emitToJS(event: "playbackError", payload: ["message": message])
     }

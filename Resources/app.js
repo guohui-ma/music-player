@@ -167,6 +167,11 @@
   const npPrevBtn = document.getElementById('npPrevBtn');
   const npNextBtn = document.getElementById('npNextBtn');
   const npLyricsToggle = document.getElementById('npLyricsToggle');
+  const npSpectrumCanvas = document.getElementById('npSpectrumCanvas');
+  const npSpectrumCtx = npSpectrumCanvas ? npSpectrumCanvas.getContext('2d') : null;
+  const SPECTRUM_BARS = 22;
+  const spectrumHeights = new Array(SPECTRUM_BARS).fill(3);
+  const spectrumTargets = new Array(SPECTRUM_BARS).fill(0);
 
   const amLyricsOverlay = document.getElementById('amLyricsOverlay');
   const amLyricsBg = document.getElementById('amLyricsBg');
@@ -245,9 +250,11 @@
     }
 
     if (state.activeTab === 'songs') {
+      libraryContent.classList.add('songs-mode');
       renderSongsView();
       return;
     }
+    libraryContent.classList.remove('songs-mode');
 
     let visibleAlbumsCount = 0;
 
@@ -788,6 +795,55 @@
     }
   }
 
+  function renderSpectrumFrame(now, dt) {
+    if (!npSpectrumCanvas || !npSpectrumCtx || npDock.classList.contains('hidden')) return;
+    const dpr = window.devicePixelRatio || 2;
+    const cssW = 120;
+    const cssH = 26;
+    if (npSpectrumCanvas.width !== cssW * dpr || npSpectrumCanvas.height !== cssH * dpr) {
+      npSpectrumCanvas.width = cssW * dpr;
+      npSpectrumCanvas.height = cssH * dpr;
+    }
+
+    const ctx = npSpectrumCtx;
+    ctx.save();
+    ctx.scale(dpr, dpr);
+    ctx.clearRect(0, 0, cssW, cssH);
+
+    const t = now * 0.001;
+    const barW = 2.6;
+    const gap = (cssW - SPECTRUM_BARS * barW) / (SPECTRUM_BARS - 1);
+    const maxH = cssH - 4;
+    const minH = 3.2;
+
+    const grad = ctx.createLinearGradient(0, cssH, 0, 2);
+    grad.addColorStop(0, 'rgba(29, 29, 31, 0.85)');
+    grad.addColorStop(1, 'rgba(110, 110, 115, 0.52)');
+    ctx.fillStyle = grad;
+
+    let anyMoving = false;
+    for (let i = 0; i < SPECTRUM_BARS; i++) {
+      const level = state.isPlaying ? (spectrumTargets[i] || 0) : 0;
+      const targetH = minH + (maxH - minH) * level;
+
+      const speed = targetH > spectrumHeights[i] ? 26 : 11;
+      const factor = 1 - Math.exp(-speed * dt);
+      spectrumHeights[i] += (targetH - spectrumHeights[i]) * factor;
+      if (Math.abs(targetH - spectrumHeights[i]) > 0.15) anyMoving = true;
+
+      const h = Math.max(minH, spectrumHeights[i]);
+      const x = i * (barW + gap);
+      const y = (cssH - h) * 0.5;
+      const r = barW * 0.5;
+
+      ctx.beginPath();
+      ctx.roundRect(x, y, barW, h, r);
+      ctx.fill();
+    }
+    ctx.restore();
+    return anyMoving;
+  }
+
   function startLyricAnimationLoop() {
     if (state.rafId) cancelAnimationFrame(state.rafId);
     state.lastRafTime = performance.now();
@@ -800,6 +856,8 @@
         const smoothTime = state.currentTime + Math.min(0.25, Math.max(0, elapsedSinceSync));
         syncActiveLyric(smoothTime);
       }
+
+      const spectrumMoving = renderSpectrumFrame(now, dt);
 
       // Smooth damped spring scroll between lines
       if (
@@ -814,7 +872,7 @@
         }
       }
 
-      if (state.isPlaying || state.lyricsOverlayOpen) {
+      if (state.isPlaying || state.lyricsOverlayOpen || spectrumMoving) {
         state.rafId = requestAnimationFrame(tick);
       } else {
         state.rafId = null;
@@ -970,10 +1028,12 @@
     ipodUsedLabel.textContent = `songs · ${usedGB.toFixed(1)} GB used`;
     ipodFreeLabel.textContent = `${freeGB} GB free`;
 
-    if (state.library.isDemo) {
-      onIpodCountEl.textContent = state.library.onIpodCount || 701;
-    } else {
-      onIpodCountEl.textContent = totalSongs;
+    if (onIpodCountEl) {
+      if (state.library.isDemo) {
+        onIpodCountEl.textContent = state.library.onIpodCount || 701;
+      } else {
+        onIpodCountEl.textContent = totalSongs;
+      }
     }
 
     const showPlaying = state.ipodScreenMode === 'playing' && state.currentTrack;
@@ -1305,10 +1365,18 @@
         state.isPlaying = !!payload.isPlaying;
         if (state.isPlaying) {
           state.lastSyncTimestamp = performance.now();
-          startLyricAnimationLoop();
         }
+        startLyricAnimationLoop();
         updateIpodPanel();
         updatePlayingIndicators();
+        break;
+      case 'audioSpectrum':
+        if (payload && Array.isArray(payload.bands)) {
+          for (let i = 0; i < SPECTRUM_BARS; i++) {
+            spectrumTargets[i] = Math.max(0, Math.min(1, payload.bands[i] || 0));
+          }
+          if (!state.rafId) startLyricAnimationLoop();
+        }
         break;
       case 'trackFinished':
         nextTrack();

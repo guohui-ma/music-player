@@ -14,7 +14,6 @@
         <nav class="nav-tabs" aria-label="Primary">
           <button class="nav-tab active" data-tab="library">Library</button>
           <button class="nav-tab" data-tab="songs">Songs</button>
-          <button class="nav-tab" data-tab="ipod">iPod</button>
         </nav>
 
         <div class="search-pill" id="searchPill">
@@ -29,12 +28,6 @@
             spellcheck="false"
           />
           <span class="shortcut-hint" id="shortcutHint">⌘F</span>
-        </div>
-
-        <div class="filter-pills" role="tablist">
-          <button class="filter-pill active" data-filter="all">All</button>
-          <button class="filter-pill" data-filter="tosync">To sync</button>
-          <button class="filter-pill" data-filter="onipod">On iPod <span id="onIpodCount">701</span></button>
         </div>
 
         <button class="icon-btn upload-btn" id="openFolderBtn" title="Open Local Music Folder (⌘O)">
@@ -64,24 +57,6 @@
       <section class="library-pane" id="libraryPane">
         <div class="library-content" id="libraryContent">
           <!-- Artist sections rendered dynamically -->
-        </div>
-
-        <!-- Sleek Frosted Now Playing Dock (visible during playback) -->
-        <div class="np-dock hidden" id="npDock">
-          <div class="np-dock-main">
-            <img class="np-dock-art" id="npDockArt" src="" alt="" title="Open Apple Music Lyrics" />
-            <div class="np-dock-info">
-              <div class="np-dock-title" id="npDockTitle">—</div>
-              <div class="np-dock-sub" id="npDockSub">—</div>
-            </div>
-            <div class="np-dock-lyric-preview" id="npDockLyricPreview"></div>
-            <div class="np-dock-controls">
-              <button class="np-ctrl-btn" id="npPrevBtn" title="Previous">⏮</button>
-              <button class="np-ctrl-btn primary" id="npPlayBtn" title="Play / Pause">▶</button>
-              <button class="np-ctrl-btn" id="npNextBtn" title="Next">⏭</button>
-              <button class="np-ctrl-btn lyrics-toggle" id="npLyricsToggle" title="Apple Music Lyrics">词</button>
-            </div>
-          </div>
         </div>
       </section>
 
@@ -194,6 +169,27 @@
         </div>
       </aside>
     </main>
+
+    <!-- Full-Width Frosted Now Playing Dock (spans left to right with equal outer margins) -->
+    <div class="np-dock hidden" id="npDock">
+      <div class="np-dock-main">
+        <img class="np-dock-art" id="npDockArt" src="" alt="" title="Open Apple Music Lyrics" />
+        <div class="np-dock-info">
+          <div class="np-dock-title" id="npDockTitle">—</div>
+          <div class="np-dock-sub" id="npDockSub">—</div>
+        </div>
+        <div class="np-dock-lyric-preview" id="npDockLyricPreview"></div>
+        <div class="np-spectrum-wrap" aria-hidden="true">
+          <canvas id="npSpectrumCanvas" width="132" height="28"></canvas>
+        </div>
+        <div class="np-dock-controls">
+          <button class="np-ctrl-btn" id="npPrevBtn" title="Previous">⏮</button>
+          <button class="np-ctrl-btn primary" id="npPlayBtn" title="Play / Pause">▶</button>
+          <button class="np-ctrl-btn" id="npNextBtn" title="Next">⏭</button>
+          <button class="np-ctrl-btn lyrics-toggle" id="npLyricsToggle" title="Apple Music Lyrics">词</button>
+        </div>
+      </div>
+    </div>
 
     <!-- Apple Music-Style Immersive Word-by-Word Lyrics View -->
     <div class="am-lyrics-overlay hidden" id="amLyricsOverlay">

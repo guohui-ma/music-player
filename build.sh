@@ -20,6 +20,7 @@ swiftc \
   -framework WebKit \
   -framework AVFoundation \
   -framework CoreMedia \
+  -framework Accelerate \
   Sources/MusicScanner.swift \
   Sources/AudioEngine.swift \
   Sources/main.swift \
