@@ -285,6 +285,37 @@
     state.lastAlbumCols = cols;
     libraryContent.style.setProperty('--album-cols', String(cols));
 
+    const renderAlbumCardHtml = (album) => {
+      const isSelected = album.id === state.selectedAlbumId;
+      const isPlayingAlbum = state.currentAlbum && state.currentAlbum.id === album.id && state.isPlaying;
+      const isToSync = state.toSyncAlbumIds.has(album.id);
+      const dotClass = isPlayingAlbum ? 'playing' : (isToSync ? 'tosync' : '');
+      const coverSrc = album.artworkDataUrl || makeCoverSVG(album.title, album.artist, '#33363f', '#181a1f');
+      const yearText = album.year ? `${album.year} · ` : '';
+      const songWord = album.tracks.length === 1 ? 'song' : 'songs';
+
+      return `
+        <article class="album-card ${isSelected ? 'selected' : ''}" data-album-id="${escapeAttr(album.id)}">
+          <div class="album-cover-wrap">
+            <img class="album-cover-img" src="${coverSrc}" alt="${escapeAttr(album.title)}" loading="lazy" decoding="async" />
+            <div class="album-format-overlay">
+              <div>${escapeHtml(album.formatLine1)}</div>
+              <div>${escapeHtml(album.formatLine2)}</div>
+              <div>${escapeHtml(album.totalSizeLabel)}</div>
+            </div>
+          </div>
+          <div class="album-info">
+            <div class="album-title">${escapeHtml(album.title)}</div>
+            <div class="album-subrow">
+              <span>${escapeHtml(yearText + album.tracks.length + ' ' + songWord)}</span>
+              <span class="album-sync-dot ${dotClass}"></span>
+            </div>
+          </div>
+        </article>
+      `;
+    };
+
+    const visibleGroups = [];
     let visibleAlbumsCount = 0;
 
     artists.forEach((artist) => {
@@ -300,7 +331,22 @@
 
       if (filteredAlbums.length === 0) return;
       visibleAlbumsCount += filteredAlbums.length;
+      visibleGroups.push({
+        name: artist.name,
+        yearRange: artist.yearRange,
+        albums: filteredAlbums
+      });
+    });
 
+    const TAIL_THRESHOLD = 4;
+    const majorGroups = visibleGroups.filter((g) => g.albums.length >= TAIL_THRESHOLD);
+    const tailGroups = visibleGroups
+      .filter((g) => g.albums.length < TAIL_THRESHOLD)
+      .sort((a, b) => b.albums.length - a.albums.length || a.name.localeCompare(b.name, 'zh-Hans-CN'));
+
+    // 1. Render major artists (>= 4 albums)
+    majorGroups.forEach((artist) => {
+      const filteredAlbums = artist.albums;
       const metaParts = [];
       if (artist.yearRange) metaParts.push(artist.yearRange);
       metaParts.push(`${filteredAlbums.length} ${filteredAlbums.length === 1 ? 'album' : 'albums'}`);
@@ -315,46 +361,16 @@
       `;
 
       const totalRows = Math.ceil(filteredAlbums.length / cols);
-
       for (let r = 0; r < totalRows; r++) {
         const rowAlbums = filteredAlbums.slice(r * cols, (r + 1) * cols);
         const isLastRow = r === totalRows - 1;
         let expandedInRow = null;
 
         html += `<div class="album-row" data-last-row="${isLastRow ? 'true' : 'false'}">`;
-
         rowAlbums.forEach((album) => {
-          const isSelected = album.id === state.selectedAlbumId;
           if (album.id === state.expandedAlbumId) expandedInRow = album;
-          const isPlayingAlbum = state.currentAlbum && state.currentAlbum.id === album.id && state.isPlaying;
-          const isToSync = state.toSyncAlbumIds.has(album.id);
-          const dotClass = isPlayingAlbum ? 'playing' : (isToSync ? 'tosync' : '');
-          const coverSrc = album.artworkDataUrl || makeCoverSVG(album.title, album.artist, '#33363f', '#181a1f');
-
-          const yearText = album.year ? `${album.year} · ` : '';
-          const songWord = album.tracks.length === 1 ? 'song' : 'songs';
-
-          html += `
-            <article class="album-card ${isSelected ? 'selected' : ''}" data-album-id="${escapeAttr(album.id)}">
-              <div class="album-cover-wrap">
-                <img class="album-cover-img" src="${coverSrc}" alt="${escapeAttr(album.title)}" loading="lazy" decoding="async" />
-                <div class="album-format-overlay">
-                  <div>${escapeHtml(album.formatLine1)}</div>
-                  <div>${escapeHtml(album.formatLine2)}</div>
-                  <div>${escapeHtml(album.totalSizeLabel)}</div>
-                </div>
-              </div>
-              <div class="album-info">
-                <div class="album-title">${escapeHtml(album.title)}</div>
-                <div class="album-subrow">
-                  <span>${escapeHtml(yearText + album.tracks.length + ' ' + songWord)}</span>
-                  <span class="album-sync-dot ${dotClass}"></span>
-                </div>
-              </div>
-            </article>
-          `;
+          html += renderAlbumCardHtml(album);
         });
-
         html += `</div>`;
 
         if (expandedInRow) {
@@ -367,6 +383,62 @@
         </section>
       `;
     });
+
+    // 2. Bin-pack tail artists (< 4 albums) into shared rows so each row is filled cleanly
+    if (tailGroups.length > 0) {
+      const packedRows = [];
+      tailGroups.forEach((group) => {
+        const need = Math.min(cols, group.albums.length);
+        let placed = false;
+        for (const row of packedRows) {
+          if (row.used + need <= cols) {
+            row.groups.push(group);
+            row.used += need;
+            placed = true;
+            break;
+          }
+        }
+        if (!placed) {
+          packedRows.push({ used: need, groups: [group] });
+        }
+      });
+
+      html += `<section class="packed-tail-section">`;
+      packedRows.forEach((row, rIdx) => {
+        const isLastRow = rIdx === packedRows.length - 1;
+        let expandedInRow = null;
+
+        html += `<div class="packed-artist-row" data-last-row="${isLastRow ? 'true' : 'false'}">`;
+        row.groups.forEach((group) => {
+          const span = Math.min(cols, group.albums.length);
+          const countLabel = `${group.albums.length} ${group.albums.length === 1 ? 'album' : 'albums'}`;
+          const metaLabel = (span >= 2 && group.yearRange) ? `${group.yearRange} · ${countLabel}` : countLabel;
+
+          html += `
+            <div class="packed-artist-group" style="grid-column: span ${span}">
+              <div class="packed-artist-header">
+                <h3 class="packed-artist-name" title="${escapeAttr(group.name)}">${escapeHtml(group.name)}</h3>
+                <span class="packed-artist-meta">${escapeHtml(metaLabel)}</span>
+              </div>
+              <div class="packed-artist-albums" style="grid-template-columns: repeat(${span}, minmax(0, 1fr))">
+          `;
+          group.albums.forEach((album) => {
+            if (album.id === state.expandedAlbumId) expandedInRow = album;
+            html += renderAlbumCardHtml(album);
+          });
+          html += `
+              </div>
+            </div>
+          `;
+        });
+        html += `</div>`;
+
+        if (expandedInRow) {
+          html += renderAlbumDrawer(expandedInRow, isLastRow);
+        }
+      });
+      html += `</section>`;
+    }
 
     if (visibleAlbumsCount === 0) {
       html = `<div class="empty-state">No matching albums or tracks found. Try another search or click ↑ to open a local music folder.</div>`;
@@ -438,7 +510,7 @@
         if (existingWrap) existingWrap.remove();
         state.expandedAlbumId = albumId;
         const album = findAlbumById(albumId);
-        const row = card.closest('.album-row');
+        const row = card.closest('.album-row, .packed-artist-row');
         if (!album || !row) return;
 
         const isLastRow = row.dataset.lastRow === 'true';
