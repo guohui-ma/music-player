@@ -64,7 +64,50 @@ final class MusicScanner {
         "mp3", "m4a", "flac", "wav", "aac", "aiff", "aif", "alac", "caf"
     ]
 
-    static func scanFolder(_ folderURL: URL) -> LibraryScanResult {
+    typealias ScanProgressHandler = (_ phase: String, _ scanned: Int, _ total: Int, _ currentName: String) -> Void
+
+    static func scanSources(_ sources: [MusicSource], onProgress: ScanProgressHandler? = nil) -> LibraryScanResult {
+        let fm = FileManager.default
+        var seenPaths = Set<String>()
+        var audioURLs: [URL] = []
+        var activeNames: [String] = []
+        var lastDiscoverReport: CFAbsoluteTime = 0
+
+        for source in sources {
+            var isDir: ObjCBool = false
+            guard fm.fileExists(atPath: source.path, isDirectory: &isDir), isDir.boolValue else {
+                continue
+            }
+            activeNames.append(source.name)
+            let folderURL = URL(fileURLWithPath: source.path)
+            if let enumerator = fm.enumerator(
+                at: folderURL,
+                includingPropertiesForKeys: [.isRegularFileKey, .fileSizeKey],
+                options: [.skipsHiddenFiles, .skipsPackageDescendants]
+            ) {
+                for case let fileURL as URL in enumerator {
+                    let ext = fileURL.pathExtension.lowercased()
+                    if supportedExtensions.contains(ext) {
+                        let p = fileURL.standardizedFileURL.path
+                        if seenPaths.insert(p).inserted {
+                            audioURLs.append(fileURL)
+                            let now = CFAbsoluteTimeGetCurrent()
+                            if now - lastDiscoverReport > 0.12 {
+                                lastDiscoverReport = now
+                                onProgress?("discover", audioURLs.count, 0, source.name)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        onProgress?("discover", audioURLs.count, audioURLs.count, "")
+        let summaryPath = activeNames.joined(separator: " + ")
+        return buildLibrary(from: audioURLs, folderPath: summaryPath, onProgress: onProgress)
+    }
+
+    static func scanFolder(_ folderURL: URL, onProgress: ScanProgressHandler? = nil) -> LibraryScanResult {
         let fm = FileManager.default
         var audioURLs: [URL] = []
 
@@ -81,7 +124,7 @@ final class MusicScanner {
             }
         }
 
-        return buildLibrary(from: audioURLs, folderPath: folderURL.path)
+        return buildLibrary(from: audioURLs, folderPath: folderURL.path, onProgress: onProgress)
     }
 
     static func scanFiles(_ urls: [URL]) -> LibraryScanResult {
@@ -111,7 +154,7 @@ final class MusicScanner {
         return buildLibrary(from: expanded, folderPath: rootPath)
     }
 
-    private static func buildLibrary(from urls: [URL], folderPath: String) -> LibraryScanResult {
+    private static func buildLibrary(from urls: [URL], folderPath: String, onProgress: ScanProgressHandler? = nil) -> LibraryScanResult {
         struct AlbumKey: Hashable {
             let artist: String
             let album: String
@@ -122,10 +165,19 @@ final class MusicScanner {
         var albumYears: [AlbumKey: String] = [:]
         var totalSizeBytes: Int64 = 0
 
-        for url in urls {
+        let totalCount = urls.count
+        var scannedCount = 0
+        var lastProgressReport: CFAbsoluteTime = 0
+        let lock = NSLock()
+        let semaphore = DispatchSemaphore(value: 6)
+
+        DispatchQueue.concurrentPerform(iterations: totalCount) { idx in
+            semaphore.wait()
+            defer { semaphore.signal() }
+
+            let url = urls[idx]
             let resourceValues = try? url.resourceValues(forKeys: [.fileSizeKey])
             let fileSize = Int64(resourceValues?.fileSize ?? 0)
-            totalSizeBytes += fileSize
 
             let ext = url.pathExtension.lowercased()
             let fallbackTitle = url.deletingPathExtension().lastPathComponent
@@ -141,7 +193,7 @@ final class MusicScanner {
             var formatLabel = ext.uppercased()
             var sampleRateLabel = "44.1 kHz"
             var lyrics: String? = nil
-            var trackArtDataUrl: String? = nil
+            var rawPictureData: Data? = nil
 
             if ext == "flac", let flac = parseFlacMetadata(url: url) {
                 if let t = flac.title, !t.isEmpty { title = t }
@@ -157,16 +209,7 @@ final class MusicScanner {
                     ? String(format: "%.0f kHz", srKhz)
                     : String(format: "%.1f kHz", srKhz)
                 formatLabel = "FLAC \(flac.bitsPerSample)-bit /"
-
-                if let picData = flac.pictureData {
-                    let key = AlbumKey(artist: artist, album: album)
-                    if let existing = albumArtwork[key] {
-                        trackArtDataUrl = existing
-                    } else if let dataUrl = compressedArtworkDataURL(from: picData) {
-                        albumArtwork[key] = dataUrl
-                        trackArtDataUrl = dataUrl
-                    }
-                }
+                rawPictureData = flac.pictureData
             } else {
                 let asset = AVURLAsset(url: url)
                 let commonMeta = asset.commonMetadata
@@ -186,14 +229,25 @@ final class MusicScanner {
                 sampleRateLabel = fmt.1
 
                 let key = AlbumKey(artist: artist, album: album)
-                if let existing = albumArtwork[key] {
-                    trackArtDataUrl = existing
-                } else if let artItem = AVMetadataItem.metadataItems(from: commonMeta, filteredByIdentifier: .commonIdentifierArtwork).first,
-                          let data = artItem.dataValue,
-                          let dataUrl = compressedArtworkDataURL(from: data) {
-                    albumArtwork[key] = dataUrl
-                    trackArtDataUrl = dataUrl
+                lock.lock()
+                let alreadyHasArt = albumArtwork[key] != nil
+                lock.unlock()
+                if !alreadyHasArt,
+                   let artItem = AVMetadataItem.metadataItems(from: commonMeta, filteredByIdentifier: .commonIdentifierArtwork).first {
+                    rawPictureData = artItem.dataValue
                 }
+            }
+
+            let key = AlbumKey(artist: artist, album: album)
+
+            // Only compress artwork ONCE per album (and do not duplicate base64 on every track!)
+            lock.lock()
+            let needsArt = (albumArtwork[key] == nil)
+            lock.unlock()
+
+            var compressedArt: String? = nil
+            if needsArt, let picData = rawPictureData {
+                compressedArt = compressedArtworkDataURL(from: picData)
             }
 
             let track = TrackInfo(
@@ -209,14 +263,27 @@ final class MusicScanner {
                 formatLabel: formatLabel,
                 sampleRateLabel: sampleRateLabel,
                 lyrics: lyrics,
-                artworkDataUrl: trackArtDataUrl
+                artworkDataUrl: nil
             )
 
-            let key = AlbumKey(artist: artist, album: album)
+            lock.lock()
+            totalSizeBytes += fileSize
             albumTracks[key, default: []].append(track)
-
             if albumYears[key] == nil || albumYears[key]!.isEmpty {
                 if !year.isEmpty { albumYears[key] = year }
+            }
+            if albumArtwork[key] == nil, let art = compressedArt {
+                albumArtwork[key] = art
+            }
+            scannedCount += 1
+            let now = CFAbsoluteTimeGetCurrent()
+            let shouldReport = (scannedCount == totalCount) || (now - lastProgressReport > 0.12)
+            let snapCount = scannedCount
+            if shouldReport { lastProgressReport = now }
+            lock.unlock()
+
+            if shouldReport {
+                onProgress?("scan", snapCount, totalCount, title)
             }
         }
 
@@ -544,7 +611,7 @@ final class MusicScanner {
 
     private static func compressedArtworkDataURL(from data: Data) -> String? {
         guard let image = NSImage(data: data) else { return nil }
-        let maxDim: CGFloat = 360
+        let maxDim: CGFloat = 280
         let size = image.size
         guard size.width > 0 && size.height > 0 else { return nil }
 
@@ -561,7 +628,7 @@ final class MusicScanner {
 
         guard let tiff = resized.tiffRepresentation,
               let bitmap = NSBitmapImageRep(data: tiff),
-              let jpeg = bitmap.representation(using: .jpeg, properties: [.compressionFactor: 0.84]) else {
+              let jpeg = bitmap.representation(using: .jpeg, properties: [.compressionFactor: 0.78]) else {
             return nil
         }
         return "data:image/jpeg;base64," + jpeg.base64EncodedString()

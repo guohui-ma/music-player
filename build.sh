@@ -21,6 +21,9 @@ swiftc \
   -framework AVFoundation \
   -framework CoreMedia \
   -framework Accelerate \
+  -framework NetFS \
+  -framework Security \
+  Sources/SourceManager.swift \
   Sources/MusicScanner.swift \
   Sources/AudioEngine.swift \
   Sources/main.swift \

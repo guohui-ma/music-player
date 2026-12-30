@@ -180,7 +180,7 @@
         </div>
         <div class="np-dock-lyric-preview" id="npDockLyricPreview"></div>
         <div class="np-spectrum-wrap" aria-hidden="true">
-          <canvas id="npSpectrumCanvas" width="132" height="28"></canvas>
+          <canvas id="npSpectrumCanvas" width="224" height="28"></canvas>
         </div>
         <div class="np-dock-controls">
           <button class="np-ctrl-btn" id="npPrevBtn" title="Previous">⏮</button>
@@ -229,34 +229,66 @@
 
     <!-- Settings Popover -->
     <div class="popover-backdrop hidden" id="settingsPopover">
-      <div class="popover-card">
+      <div class="popover-card popover-wide">
         <div class="popover-header">
           <span>Music Bridge Settings</span>
           <button class="popover-close" id="closeSettingsBtn">✕</button>
         </div>
         <div class="popover-body">
-          <div class="setting-row">
-            <div>
-              <div class="setting-title">Local Music Folder</div>
-              <div class="setting-sub" id="currentFolderPath">Showcase Library (Drop folder or click Browse)</div>
+          <div class="sources-section">
+            <div class="sources-header">
+              <div>
+                <div class="setting-title">Music Sources (Local + SMB)</div>
+                <div class="setting-sub">Local folders and SMB shares coexist and merge automatically</div>
+              </div>
             </div>
-            <button class="setting-btn" id="browseFolderBtn">Browse…</button>
-          </div>
-          <div class="setting-row">
-            <div>
-              <div class="setting-title">Rescan Library</div>
-              <div class="setting-sub">Refresh tracks, album art & lossless metadata</div>
+
+            <div class="sources-list" id="sourcesList">
+              <div class="sources-empty">No sources added yet.</div>
             </div>
-            <button class="setting-btn" id="rescanBtn">Rescan</button>
+
+            <div class="sources-actions">
+              <button class="setting-btn" id="browseFolderBtn">+ Local Folder</button>
+              <button class="setting-btn secondary" id="toggleSmbFormBtn">+ SMB Share</button>
+              <button class="setting-btn secondary" id="rescanBtn">Rescan All</button>
+            </div>
+
+            <!-- Inline SMB Mount Form -->
+            <div class="smb-form hidden" id="smbForm">
+              <input type="text" id="smbUrlInput" placeholder="smb://192.168.1.10/music" autocomplete="off" spellcheck="false" />
+              <div class="smb-form-row">
+                <input type="text" id="smbUserInput" placeholder="Username (optional)" autocomplete="off" spellcheck="false" />
+                <input type="password" id="smbPassInput" placeholder="Password (optional)" autocomplete="off" />
+              </div>
+              <input type="text" id="smbSubpathInput" placeholder="Subfolder inside share (optional, e.g. Lossless)" autocomplete="off" spellcheck="false" />
+              <div class="smb-form-footer">
+                <span class="smb-status-msg" id="smbStatusMsg"></span>
+                <button class="setting-btn" id="connectSmbBtn">Mount & Add</button>
+              </div>
+            </div>
           </div>
+
+          <div class="setting-divider"></div>
+
           <div class="setting-row">
             <div>
               <div class="setting-title">Volume</div>
-              <div class="setting-sub">Native AVPlayer output level</div>
+              <div class="setting-sub">Native AVAudioEngine output level</div>
             </div>
             <input type="range" id="volumeSlider" min="0" max="100" value="85" />
           </div>
         </div>
+      </div>
+    </div>
+
+    <!-- Live Scan Progress Pill -->
+    <div class="scan-progress-pill hidden" id="scanProgressPill">
+      <div class="scan-progress-top">
+        <span class="scan-spinner"></span>
+        <span class="scan-progress-text" id="scanProgressText">Scanning…</span>
+      </div>
+      <div class="scan-progress-track">
+        <div class="scan-progress-fill" id="scanProgressFill"></div>
       </div>
     </div>
 

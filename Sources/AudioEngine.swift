@@ -114,7 +114,7 @@ final class AudioEngine {
                 guard let self = self, self.playbackGeneration == gen, self.isPlayingState else { return }
                 self.isPlayingState = false
                 self.delegate?.audioEngineDidChangeState(isPlaying: false)
-                self.delegate?.audioEngineDidUpdateSpectrum([Double](repeating: 0, count: 22))
+                self.delegate?.audioEngineDidUpdateSpectrum([Double](repeating: 0, count: 32))
                 self.delegate?.audioEngineDidFinishTrack()
             }
         }
@@ -145,7 +145,7 @@ final class AudioEngine {
         playerNode.pause()
         isPlayingState = false
         delegate?.audioEngineDidChangeState(isPlaying: false)
-        delegate?.audioEngineDidUpdateSpectrum([Double](repeating: 0, count: 22))
+        delegate?.audioEngineDidUpdateSpectrum([Double](repeating: 0, count: 32))
     }
 
     func resume() {
@@ -206,7 +206,7 @@ final class AudioEngine {
             if now - self.lastSpectrumSent < 0.032 { return } // ~30 fps
             self.lastSpectrumSent = now
 
-            let bands = self.computeSpectrumBands(buffer: buffer, bandCount: 22)
+            let bands = self.computeSpectrumBands(buffer: buffer, bandCount: 32)
             DispatchQueue.main.async {
                 if self.isPlayingState {
                     self.delegate?.audioEngineDidUpdateSpectrum(bands)
@@ -263,10 +263,13 @@ final class AudioEngine {
             }
         }
 
-        // Group FFT bins into logarithmic frequency bands (50 Hz -> 14 kHz)
+        // Normalize FFT power to true dBFS (vDSP_fft_zrip scales by 2, so divide magnitude^2 by (fftSize^2))
+        let normScale = 1.0 / Double(fftSize * fftSize)
+
+        // Group FFT bins into logarithmic frequency bands (40 Hz -> 16 kHz)
         let sr = buffer.format.sampleRate
-        let minFreq = 50.0
-        let maxFreq = min(14000.0, sr * 0.45)
+        let minFreq = 40.0
+        let maxFreq = min(16000.0, sr * 0.46)
         let binHz = sr / Double(fftSize)
 
         var result = [Double](repeating: 0, count: bandCount)
@@ -276,18 +279,25 @@ final class AudioEngine {
             let startBin = max(1, Int(floor(f0 / binHz)))
             let endBin = min(halfN - 1, max(startBin, Int(ceil(f1 / binHz))))
 
-            var peak: Float = 0
+            var sum: Double = 0
+            var peak: Double = 0
+            let count = Double(endBin - startBin + 1)
             for k in startBin...endBin {
-                if magnitudes[k] > peak { peak = magnitudes[k] }
+                let p = Double(magnitudes[k]) * normScale
+                sum += p
+                if p > peak { peak = p }
             }
+            // Blend RMS and peak for crisp yet balanced TTPlayer response
+            let power = (sum / count) * 0.55 + peak * 0.45
 
-            // Convert power to dB and normalize to [0, 1]
-            let db = 10.0 * log10(Double(peak) + 1e-9)
-            // Typical music FFT power dB range: roughly -25 dB (quiet) to +32 dB (loud)
-            let norm = (db + 22.0) / 52.0
+            // True dBFS + gentle pink-noise tilt (tame excessive sub-bass, lift crisp highs)
+            let tiltDb = -7.0 + 13.0 * (Double(b) / Double(max(1, bandCount - 1)))
+            let db = 10.0 * log10(power + 1e-12) + tiltDb
+
+            // Dynamic window: -54 dBFS (floor) to -4 dBFS (peak ceiling)
+            let norm = (db + 54.0) / 50.0
             let clamped = max(0.0, min(1.0, norm))
-            // Gentle curve for visual clarity
-            result[b] = pow(clamped, 1.35)
+            result[b] = pow(clamped, 1.55)
         }
 
         return result

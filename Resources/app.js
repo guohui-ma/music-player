@@ -106,9 +106,11 @@
   // App State
   const state = {
     library: { folderPath: '', totalSongs: 0, totalSizeBytes: 0, artists: [] },
+    sources: [],
     hasLoadedOnce: false,
     activeTab: 'library', // 'library' | 'songs' | 'ipod'
     songsSort: 'artist', // 'artist' | 'artist-album'
+    lastAlbumCols: 5,
     selectedAlbumId: null,
     expandedAlbumId: null,
     filter: 'all', // 'all' | 'tosync' | 'onipod'
@@ -169,9 +171,12 @@
   const npLyricsToggle = document.getElementById('npLyricsToggle');
   const npSpectrumCanvas = document.getElementById('npSpectrumCanvas');
   const npSpectrumCtx = npSpectrumCanvas ? npSpectrumCanvas.getContext('2d') : null;
-  const SPECTRUM_BARS = 22;
-  const spectrumHeights = new Array(SPECTRUM_BARS).fill(3);
+  const SPECTRUM_BARS = 32;
+  const spectrumHeights = new Array(SPECTRUM_BARS).fill(0);
   const spectrumTargets = new Array(SPECTRUM_BARS).fill(0);
+  const spectrumPeaks = new Array(SPECTRUM_BARS).fill(0);
+  const spectrumPeakHoldUntil = new Array(SPECTRUM_BARS).fill(0);
+  const spectrumPeakVel = new Array(SPECTRUM_BARS).fill(0);
 
   const amLyricsOverlay = document.getElementById('amLyricsOverlay');
   const amLyricsBg = document.getElementById('amLyricsBg');
@@ -201,7 +206,19 @@
   const syncActionBtn = document.getElementById('syncActionBtn');
 
   const settingsPopover = document.getElementById('settingsPopover');
+  const sourcesListEl = document.getElementById('sourcesList');
+  const toggleSmbFormBtn = document.getElementById('toggleSmbFormBtn');
+  const smbForm = document.getElementById('smbForm');
+  const smbUrlInput = document.getElementById('smbUrlInput');
+  const smbUserInput = document.getElementById('smbUserInput');
+  const smbPassInput = document.getElementById('smbPassInput');
+  const smbSubpathInput = document.getElementById('smbSubpathInput');
+  const smbStatusMsg = document.getElementById('smbStatusMsg');
+  const connectSmbBtn = document.getElementById('connectSmbBtn');
   const volumeSlider = document.getElementById('volumeSlider');
+  const scanProgressPill = document.getElementById('scanProgressPill');
+  const scanProgressText = document.getElementById('scanProgressText');
+  const scanProgressFill = document.getElementById('scanProgressFill');
   const toastEl = document.getElementById('toast');
 
   let volumeToastTimer = null;
@@ -224,6 +241,14 @@
 
   function formatGB(bytes) {
     return (bytes / (1024 * 1024 * 1024)).toFixed(1);
+  }
+
+  function getAlbumGridCols() {
+    const paneW = libraryContent.clientWidth || Math.max(600, window.innerWidth - 348);
+    const availW = Math.max(360, paneW - 70); // 46px left + 24px right padding
+    const idealCardW = 146;
+    const gap = 18;
+    return Math.max(3, Math.floor((availW + gap) / (idealCardW + gap)));
   }
 
   function renderLibrary(animateDrawer = false) {
@@ -256,6 +281,10 @@
     }
     libraryContent.classList.remove('songs-mode');
 
+    const cols = getAlbumGridCols();
+    state.lastAlbumCols = cols;
+    libraryContent.style.setProperty('--album-cols', String(cols));
+
     let visibleAlbumsCount = 0;
 
     artists.forEach((artist) => {
@@ -285,7 +314,6 @@
           <div class="album-rows">
       `;
 
-      const cols = window.innerWidth <= 1120 ? 4 : 5;
       const totalRows = Math.ceil(filteredAlbums.length / cols);
 
       for (let r = 0; r < totalRows; r++) {
@@ -309,7 +337,7 @@
           html += `
             <article class="album-card ${isSelected ? 'selected' : ''}" data-album-id="${escapeAttr(album.id)}">
               <div class="album-cover-wrap">
-                <img class="album-cover-img" src="${coverSrc}" alt="${escapeAttr(album.title)}" loading="lazy" />
+                <img class="album-cover-img" src="${coverSrc}" alt="${escapeAttr(album.title)}" loading="lazy" decoding="async" />
                 <div class="album-format-overlay">
                   <div>${escapeHtml(album.formatLine1)}</div>
                   <div>${escapeHtml(album.formatLine2)}</div>
@@ -558,31 +586,23 @@
     return items;
   }
 
+  const SONG_ROW_HEIGHT = 50;
+  let activeVirtualSongs = [];
+  let virtualLastStart = -1;
+  let virtualLastEnd = -1;
+
   function renderSongsView() {
     const items = getFlattenedSongs();
+    activeVirtualSongs = items;
+    virtualLastStart = -1;
+    virtualLastEnd = -1;
     const countLabel = `${items.length} ${items.length === 1 ? 'song' : 'songs'}`;
 
-    const rowsHtml = items.length === 0
+    const bodyInner = items.length === 0
       ? `<div class="empty-state">No matching songs found.</div>`
-      : items.map(({ track, album }, idx) => {
-          const isCurrent = state.currentTrack && state.currentTrack.id === track.id;
-          const idxLabel = (isCurrent && state.isPlaying) ? '▶' : (idx + 1);
-          const coverSrc = track.artworkDataUrl || album.artworkDataUrl || makeCoverSVG(album.title, track.artist, '#33363f', '#181a1f');
-          const fmt = `${track.formatLabel} ${track.sampleRateLabel}`.replace(' /', '');
-          return `
-            <div class="song-row ${isCurrent ? 'playing' : ''}" data-song-index="${idx}" data-track-id="${escapeAttr(track.id)}">
-              <span class="song-idx">${idxLabel}</span>
-              <div class="song-main">
-                <img class="song-thumb" src="${coverSrc}" alt="" loading="lazy" />
-                <span class="song-name">${escapeHtml(track.title)}</span>
-              </div>
-              <span class="song-artist">${escapeHtml(track.artist)}</span>
-              <span class="song-album">${escapeHtml(track.album)}</span>
-              <span class="song-format">${escapeHtml(fmt)}</span>
-              <span class="song-dur">${formatDuration(track.duration)}</span>
-            </div>
-          `;
-        }).join('');
+      : `<div class="songs-virtual-spacer" style="height: ${items.length * SONG_ROW_HEIGHT}px">
+           <div class="songs-virtual-window" id="songsVirtualWindow"></div>
+         </div>`;
 
     libraryContent.innerHTML = `
       <section class="songs-view">
@@ -608,8 +628,8 @@
             <span>Format</span>
             <span style="text-align:right">Time</span>
           </div>
-          <div class="songs-table-body">
-            ${rowsHtml}
+          <div class="songs-table-body" id="songsScrollContainer">
+            ${bodyInner}
           </div>
         </div>
       </section>
@@ -625,14 +645,66 @@
       });
     });
 
-    libraryContent.querySelectorAll('.song-row').forEach((row) => {
-      row.addEventListener('click', () => {
-        const idx = parseInt(row.getAttribute('data-song-index'), 10);
-        if (items[idx]) {
-          playQueueAt(items, idx);
-        }
+    const scrollBox = document.getElementById('songsScrollContainer');
+    const winEl = document.getElementById('songsVirtualWindow');
+    if (!scrollBox || !winEl || items.length === 0) return;
+
+    const paintVisibleRows = () => {
+      const scrollTop = scrollBox.scrollTop;
+      const viewH = scrollBox.clientHeight || 560;
+      const overscan = 8;
+      const start = Math.max(0, Math.floor(scrollTop / SONG_ROW_HEIGHT) - overscan);
+      const end = Math.min(items.length, Math.ceil((scrollTop + viewH) / SONG_ROW_HEIGHT) + overscan);
+
+      if (start === virtualLastStart && end === virtualLastEnd) return;
+      virtualLastStart = start;
+      virtualLastEnd = end;
+
+      const playingId = state.currentTrack?.id || null;
+      let html = '';
+      for (let idx = start; idx < end; idx++) {
+        const { track, album } = items[idx];
+        const isCurrent = playingId && track.id === playingId;
+        const idxLabel = (isCurrent && state.isPlaying) ? '▶' : (idx + 1);
+        const coverSrc = track.artworkDataUrl || album.artworkDataUrl || makeCoverSVG(album.title, track.artist, '#33363f', '#181a1f');
+        const fmt = `${track.formatLabel} ${track.sampleRateLabel}`.replace(' /', '');
+        html += `
+          <div class="song-row ${isCurrent ? 'playing' : ''}" data-song-index="${idx}" data-track-id="${escapeAttr(track.id)}">
+            <span class="song-idx">${idxLabel}</span>
+            <div class="song-main">
+              <img class="song-thumb" src="${coverSrc}" alt="" decoding="async" />
+              <span class="song-name">${escapeHtml(track.title)}</span>
+            </div>
+            <span class="song-artist">${escapeHtml(track.artist)}</span>
+            <span class="song-album">${escapeHtml(track.album)}</span>
+            <span class="song-format">${escapeHtml(fmt)}</span>
+            <span class="song-dur">${formatDuration(track.duration)}</span>
+          </div>
+        `;
+      }
+      winEl.style.transform = `translateY(${start * SONG_ROW_HEIGHT}px)`;
+      winEl.innerHTML = html;
+    };
+
+    let scrollRaf = null;
+    scrollBox.addEventListener('scroll', () => {
+      if (scrollRaf) return;
+      scrollRaf = requestAnimationFrame(() => {
+        scrollRaf = null;
+        paintVisibleRows();
       });
+    }, { passive: true });
+
+    winEl.addEventListener('click', (e) => {
+      const row = e.target.closest('.song-row');
+      if (!row) return;
+      const idx = parseInt(row.getAttribute('data-song-index'), 10);
+      if (activeVirtualSongs[idx]) {
+        playQueueAt(activeVirtualSongs, idx);
+      }
     });
+
+    paintVisibleRows();
   }
 
   function findAlbumById(albumId) {
@@ -796,10 +868,10 @@
   }
 
   function renderSpectrumFrame(now, dt) {
-    if (!npSpectrumCanvas || !npSpectrumCtx || npDock.classList.contains('hidden')) return;
+    if (!npSpectrumCanvas || !npSpectrumCtx || npDock.classList.contains('hidden')) return false;
     const dpr = window.devicePixelRatio || 2;
-    const cssW = 120;
-    const cssH = 26;
+    const cssW = 224;
+    const cssH = 28;
     if (npSpectrumCanvas.width !== cssW * dpr || npSpectrumCanvas.height !== cssH * dpr) {
       npSpectrumCanvas.width = cssW * dpr;
       npSpectrumCanvas.height = cssH * dpr;
@@ -810,36 +882,65 @@
     ctx.scale(dpr, dpr);
     ctx.clearRect(0, 0, cssW, cssH);
 
-    const t = now * 0.001;
-    const barW = 2.6;
-    const gap = (cssW - SPECTRUM_BARS * barW) / (SPECTRUM_BARS - 1);
+    const gap = 1.8;
+    const barW = (cssW - (SPECTRUM_BARS - 1) * gap) / SPECTRUM_BARS;
+    const baselineY = cssH - 1.5;
     const maxH = cssH - 4;
-    const minH = 3.2;
+    const capH = 1.6;
 
-    const grad = ctx.createLinearGradient(0, cssH, 0, 2);
-    grad.addColorStop(0, 'rgba(29, 29, 31, 0.85)');
-    grad.addColorStop(1, 'rgba(110, 110, 115, 0.52)');
-    ctx.fillStyle = grad;
+    // Classic TTPlayer vertical luminous cyan -> vivid azure -> cobalt-indigo gradient
+    const barGrad = ctx.createLinearGradient(0, baselineY, 0, 1);
+    barGrad.addColorStop(0.0, '#6be6ff');
+    barGrad.addColorStop(0.42, '#3ba7ff');
+    barGrad.addColorStop(0.78, '#4668f0');
+    barGrad.addColorStop(1.0, '#6c5ce7');
+
+    // Subtle baseline glow
+    ctx.fillStyle = 'rgba(107, 230, 255, 0.22)';
+    ctx.fillRect(0, baselineY + 0.5, cssW, 1);
 
     let anyMoving = false;
     for (let i = 0; i < SPECTRUM_BARS; i++) {
       const level = state.isPlaying ? (spectrumTargets[i] || 0) : 0;
-      const targetH = minH + (maxH - minH) * level;
+      const targetH = maxH * level;
 
-      const speed = targetH > spectrumHeights[i] ? 26 : 11;
+      // Fast attack, crisp gravity-like decay for bars
+      const speed = targetH > spectrumHeights[i] ? 32 : 13;
       const factor = 1 - Math.exp(-speed * dt);
       spectrumHeights[i] += (targetH - spectrumHeights[i]) * factor;
-      if (Math.abs(targetH - spectrumHeights[i]) > 0.15) anyMoving = true;
+      if (spectrumHeights[i] < 0.2) spectrumHeights[i] = 0;
+      if (Math.abs(targetH - spectrumHeights[i]) > 0.12) anyMoving = true;
 
-      const h = Math.max(minH, spectrumHeights[i]);
+      const h = spectrumHeights[i];
+
+      // Peak-hold cap physics (push up immediately, hold 180ms, then drift down with gravity)
+      if (h >= spectrumPeaks[i]) {
+        spectrumPeaks[i] = h;
+        spectrumPeakHoldUntil[i] = now + 180;
+        spectrumPeakVel[i] = 0;
+      } else if (now > spectrumPeakHoldUntil[i]) {
+        spectrumPeakVel[i] += 58 * dt;
+        spectrumPeaks[i] = Math.max(h, spectrumPeaks[i] - spectrumPeakVel[i] * dt);
+      }
+      if (spectrumPeaks[i] > 0.25) anyMoving = true;
+
       const x = i * (barW + gap);
-      const y = (cssH - h) * 0.5;
-      const r = barW * 0.5;
 
-      ctx.beginPath();
-      ctx.roundRect(x, y, barW, h, r);
-      ctx.fill();
+      // Draw bottom-aligned crisp bar
+      if (h > 0.4) {
+        const y = baselineY - h;
+        ctx.fillStyle = barGrad;
+        ctx.fillRect(x, y, barW, h);
+      }
+
+      // Draw floating TTPlayer peak-hold cap
+      if (spectrumPeaks[i] > 0.6) {
+        const peakY = Math.max(0.5, baselineY - spectrumPeaks[i] - capH - 1.0);
+        ctx.fillStyle = '#9be8ff';
+        ctx.fillRect(x, peakY, barW, capH);
+      }
     }
+
     ctx.restore();
     return anyMoving;
   }
@@ -1140,6 +1241,62 @@
     });
   }
 
+  function renderSourcesList() {
+    if (!sourcesListEl) return;
+    const list = state.sources || [];
+
+    // Update topbar status label
+    if (list.length === 0) {
+      libraryStatusDot.classList.remove('local-active');
+      libraryStatusLabel.textContent = 'Add Sources';
+    } else {
+      libraryStatusDot.classList.add('local-active');
+      const hasLocal = list.some((s) => s.type === 'local');
+      const hasSmb = list.some((s) => s.type === 'smb');
+      if (hasLocal && hasSmb) {
+        libraryStatusLabel.textContent = `Local + SMB (${list.length})`;
+      } else if (list.length === 1) {
+        libraryStatusLabel.textContent = list[0].name;
+      } else {
+        libraryStatusLabel.textContent = `${list.length} Sources`;
+      }
+    }
+
+    if (list.length === 0) {
+      sourcesListEl.innerHTML = '<div class="sources-empty">No music sources yet. Add a local folder or connect an SMB share.</div>';
+      return;
+    }
+
+    sourcesListEl.innerHTML = list.map((src) => {
+      const badgeClass = src.type === 'smb' ? 'smb' : 'local';
+      const badgeText = src.type === 'smb' ? 'SMB' : 'LOCAL';
+      const dotClass = src.connected === false ? 'offline' : '';
+      const subText = src.smbUrl ? `${src.smbUrl}${src.smbSubpath ? '/' + src.smbSubpath : ''}` : src.path;
+      return `
+        <div class="source-item">
+          <div class="source-item-left">
+            <span class="source-dot ${dotClass}" title="${src.connected === false ? 'Offline' : 'Connected'}"></span>
+            <div class="source-meta">
+              <div class="source-name-row">
+                <span class="source-name">${escapeHtml(src.name)}</span>
+                <span class="source-badge ${badgeClass}">${badgeText}</span>
+              </div>
+              <div class="source-path" title="${escapeAttr(src.path)}">${escapeHtml(subText)}</div>
+            </div>
+          </div>
+          <button class="source-remove-btn" data-remove-source="${escapeAttr(src.id)}" title="Remove source">✕</button>
+        </div>
+      `;
+    }).join('');
+
+    sourcesListEl.querySelectorAll('[data-remove-source]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const id = btn.getAttribute('data-remove-source');
+        if (id) postNative({ action: 'removeSource', id });
+      });
+    });
+  }
+
   // Event Listeners
   document.querySelectorAll('.nav-tab').forEach((tab) => {
     tab.addEventListener('click', () => {
@@ -1171,17 +1328,47 @@
   });
 
   document.getElementById('openFolderBtn').addEventListener('click', () => postNative({ action: 'openFolder' }));
-  document.getElementById('folderStatusBtn').addEventListener('click', () => postNative({ action: 'openFolder' }));
+  document.getElementById('folderStatusBtn').addEventListener('click', () => {
+    settingsPopover.classList.toggle('hidden');
+  });
   document.getElementById('ejectBtn').addEventListener('click', () => postNative({ action: 'openFolder' }));
   document.getElementById('browseFolderBtn').addEventListener('click', () => {
-    settingsPopover.classList.add('hidden');
-    postNative({ action: 'openFolder' });
+    postNative({ action: 'addLocalFolder' });
   });
 
   document.getElementById('rescanBtn').addEventListener('click', () => {
-    settingsPopover.classList.add('hidden');
-    postNative({ action: 'rescanFolder', path: state.library.folderPath || '' });
+    postNative({ action: 'rescanAll' });
   });
+
+  if (toggleSmbFormBtn) {
+    toggleSmbFormBtn.addEventListener('click', () => {
+      smbForm.classList.toggle('hidden');
+      if (!smbForm.classList.contains('hidden')) {
+        smbUrlInput.focus();
+      }
+    });
+  }
+
+  if (connectSmbBtn) {
+    connectSmbBtn.addEventListener('click', () => {
+      const url = smbUrlInput.value.trim();
+      if (!url) {
+        smbStatusMsg.textContent = 'Enter smb://host/share';
+        smbStatusMsg.classList.add('error');
+        return;
+      }
+      smbStatusMsg.classList.remove('error');
+      smbStatusMsg.textContent = 'Mounting SMB share…';
+      connectSmbBtn.disabled = true;
+      postNative({
+        action: 'connectSMB',
+        url,
+        username: smbUserInput.value.trim(),
+        password: smbPassInput.value,
+        subpath: smbSubpathInput.value.trim()
+      });
+    });
+  }
 
   document.getElementById('settingsBtn').addEventListener('click', () => {
     settingsPopover.classList.toggle('hidden');
@@ -1304,7 +1491,8 @@
       postNative({ action: 'openFolder' });
       return;
     }
-    if (document.activeElement === searchInput) return;
+    const tag = document.activeElement?.tagName?.toLowerCase();
+    if (tag === 'input' || tag === 'textarea') return;
 
     if (e.code === 'Space') {
       e.preventDefault();
@@ -1316,17 +1504,79 @@
     }
   });
 
+  let resizeTimer = null;
   window.addEventListener('resize', () => {
-    if (state.expandedAlbumId) renderLibrary();
+    clearTimeout(resizeTimer);
+    resizeTimer = setTimeout(() => {
+      if (state.activeTab === 'songs') {
+        const scrollBox = document.getElementById('songsScrollContainer');
+        if (scrollBox) scrollBox.dispatchEvent(new Event('scroll'));
+        return;
+      }
+      const nextCols = getAlbumGridCols();
+      if (nextCols !== state.lastAlbumCols) {
+        renderLibrary(false);
+      }
+    }, 60);
   });
 
   // Native Events from Swift
   window.onNativeEvent = (event, payload) => {
     switch (event) {
+      case 'sourcesUpdated':
+        state.sources = Array.isArray(payload) ? payload : [];
+        renderSourcesList();
+        break;
+      case 'smbConnecting':
+        if (smbStatusMsg) {
+          smbStatusMsg.classList.remove('error');
+          smbStatusMsg.textContent = 'Connecting to SMB…';
+        }
+        break;
+      case 'smbConnectResult':
+        if (connectSmbBtn) connectSmbBtn.disabled = false;
+        if (payload && payload.ok) {
+          if (smbStatusMsg) {
+            smbStatusMsg.classList.remove('error');
+            smbStatusMsg.textContent = `Mounted ${payload.name}`;
+          }
+          if (smbUrlInput) smbUrlInput.value = '';
+          if (smbPassInput) smbPassInput.value = '';
+          if (smbSubpathInput) smbSubpathInput.value = '';
+          if (smbForm) smbForm.classList.add('hidden');
+          showToast(`SMB mounted: ${payload.name}`);
+        } else {
+          if (smbStatusMsg) {
+            smbStatusMsg.classList.add('error');
+            smbStatusMsg.textContent = payload?.message || 'SMB mount failed';
+          }
+          showToast(payload?.message || 'SMB mount failed');
+        }
+        break;
       case 'scanStarted':
-        showToast('Scanning local music folder…');
+        if (scanProgressPill) {
+          scanProgressPill.classList.remove('hidden');
+          scanProgressText.textContent = 'Scanning music sources…';
+          scanProgressFill.style.width = '6%';
+        }
+        break;
+      case 'scanProgress':
+        if (scanProgressPill && payload) {
+          scanProgressPill.classList.remove('hidden');
+          const scanned = payload.scanned || 0;
+          const total = payload.total || 0;
+          if (payload.phase === 'discover') {
+            scanProgressText.textContent = `Discovering files… ${scanned} found`;
+            scanProgressFill.style.width = '12%';
+          } else if (total > 0) {
+            const pct = Math.min(100, Math.round((scanned / total) * 100));
+            scanProgressText.textContent = `Scanning songs · ${scanned} / ${total} (${pct}%)`;
+            scanProgressFill.style.width = `${Math.max(12, pct)}%`;
+          }
+        }
         break;
       case 'libraryLoaded':
+        if (scanProgressPill) scanProgressPill.classList.add('hidden');
         state.hasLoadedOnce = true;
         if (payload && payload.totalSongs > 0) {
           state.library = payload;
@@ -1336,22 +1586,22 @@
           state.onIpodAlbumIds.clear();
           payload.artists.forEach((ar) => ar.albums.forEach((al) => state.onIpodAlbumIds.add(al.id)));
 
-          const folderName = payload.folderPath ? payload.folderPath.split('/').pop() : 'Local Music';
-          libraryStatusDot.classList.add('local-active');
-          libraryStatusLabel.textContent = folderName || 'Local Library';
-          currentFolderPathEl.textContent = payload.folderPath || 'Local Files';
-
+          renderSourcesList();
           showToast(`Loaded ${payload.totalSongs} songs`);
           renderLibrary();
           updateIpodPanel();
         } else {
-          showToast('No supported audio files found in that folder');
+          state.library = { folderPath: '', totalSongs: 0, totalSizeBytes: 0, artists: [] };
+          renderSourcesList();
           renderLibrary();
           updateIpodPanel();
         }
         break;
       case 'noLocalMusicYet':
+        if (scanProgressPill) scanProgressPill.classList.add('hidden');
         state.hasLoadedOnce = true;
+        state.library = { folderPath: '', totalSongs: 0, totalSizeBytes: 0, artists: [] };
+        renderSourcesList();
         renderLibrary();
         updateIpodPanel();
         break;

@@ -21,7 +21,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler
     private var window: NSWindow!
     private var webView: TransparentWebView!
     private let audioEngine = AudioEngine()
-    private let savedFolderKey = "MusicBridge.SavedFolderPath"
+    private let sourceManager = SourceManager()
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         audioEngine.delegate = self
@@ -81,7 +81,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler
     }
 
     private func setupWindow() {
-        let contentRect = NSRect(x: 0, y: 0, width: 1220, height: 760)
+        let contentRect = NSRect(x: 0, y: 0, width: 1400, height: 800)
         window = NSWindow(
             contentRect: contentRect,
             styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView],
@@ -93,7 +93,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler
         window.titlebarAppearsTransparent = true
         window.isOpaque = false
         window.backgroundColor = .clear
-        window.minSize = NSSize(width: 980, height: 620)
+        window.minSize = NSSize(width: 1400, height: 800)
         window.isMovableByWindowBackground = true
         window.center()
 
@@ -141,12 +141,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler
 
     @objc private func handleDroppedURLs(_ notification: Notification) {
         guard let urls = notification.object as? [URL], !urls.isEmpty else { return }
-        if urls.count == 1 {
+        let fm = FileManager.default
+        var addedAnyDir = false
+        for url in urls {
             var isDir: ObjCBool = false
-            if FileManager.default.fileExists(atPath: urls[0].path, isDirectory: &isDir), isDir.boolValue {
-                scanAndSendFolder(urls[0])
-                return
+            if fm.fileExists(atPath: url.path, isDirectory: &isDir), isDir.boolValue {
+                _ = sourceManager.addFolder(url)
+                addedAnyDir = true
             }
+        }
+        if addedAnyDir {
+            sendSourcesToJS()
+            scanAllSources(reconnectSMB: false)
+            return
         }
         DispatchQueue.global(qos: .userInitiated).async {
             let result = MusicScanner.scanFiles(urls)
@@ -158,7 +165,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler
 
     private func openFolderPicker() {
         let panel = NSOpenPanel()
-        panel.title = "Choose Local Music Folder or Audio Files"
+        panel.title = "Add Local or Mounted SMB Music Folder"
         panel.canChooseDirectories = true
         panel.canChooseFiles = true
         panel.allowsMultipleSelection = true
@@ -166,13 +173,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler
 
         panel.beginSheetModal(for: window) { [weak self] response in
             guard let self = self, response == .OK, !panel.urls.isEmpty else { return }
-            if panel.urls.count == 1 {
+            let fm = FileManager.default
+            var addedAnyDir = false
+            for url in panel.urls {
                 var isDir: ObjCBool = false
-                if FileManager.default.fileExists(atPath: panel.urls[0].path, isDirectory: &isDir), isDir.boolValue {
-                    UserDefaults.standard.set(panel.urls[0].path, forKey: self.savedFolderKey)
-                    self.scanAndSendFolder(panel.urls[0])
-                    return
+                if fm.fileExists(atPath: url.path, isDirectory: &isDir), isDir.boolValue {
+                    _ = self.sourceManager.addFolder(url)
+                    addedAnyDir = true
                 }
+            }
+            if addedAnyDir {
+                self.sendSourcesToJS()
+                self.scanAllSources(reconnectSMB: false)
+                return
             }
             DispatchQueue.global(qos: .userInitiated).async {
                 let result = MusicScanner.scanFiles(panel.urls)
@@ -183,13 +196,43 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler
         }
     }
 
-    private func scanAndSendFolder(_ url: URL) {
-        emitToJS(event: "scanStarted", payload: ["folderPath": url.path])
+    private func scanAllSources(reconnectSMB: Bool) {
+        let currentSources = sourceManager.sources
+        if currentSources.isEmpty {
+            sendSourcesToJS()
+            emitToJS(event: "noLocalMusicYet", payload: [:])
+            return
+        }
+        emitToJS(event: "scanStarted", payload: ["folderPath": "\(currentSources.count) source(s)"])
         DispatchQueue.global(qos: .userInitiated).async {
-            let result = MusicScanner.scanFolder(url)
+            if reconnectSMB {
+                self.sourceManager.reconnectDisconnectedSMBSources()
+            }
+            let updatedSources = self.sourceManager.sourcesWithStatus()
+            let result = MusicScanner.scanSources(updatedSources) { phase, scanned, total, currentName in
+                DispatchQueue.main.async {
+                    self.emitToJS(event: "scanProgress", payload: [
+                        "phase": phase,
+                        "scanned": scanned,
+                        "total": total,
+                        "currentName": currentName
+                    ])
+                }
+            }
             DispatchQueue.main.async {
+                self.sendSourcesToJS()
                 self.sendLibraryToJS(result)
             }
+        }
+    }
+
+    private func sendSourcesToJS() {
+        let encoder = JSONEncoder()
+        let list = sourceManager.sourcesWithStatus()
+        if let data = try? encoder.encode(list),
+           let json = String(data: data, encoding: .utf8) {
+            let js = "window.onNativeEvent && window.onNativeEvent('sourcesUpdated', \(json));"
+            webView.evaluateJavaScript(js, completionHandler: nil)
         }
     }
 
@@ -217,15 +260,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler
 
         switch action {
         case "ready":
-            if let savedPath = UserDefaults.standard.string(forKey: savedFolderKey),
-               FileManager.default.fileExists(atPath: savedPath) {
-                scanAndSendFolder(URL(fileURLWithPath: savedPath))
+            sendSourcesToJS()
+            if !sourceManager.sources.isEmpty {
+                scanAllSources(reconnectSMB: true)
             } else {
                 let musicDir = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Music")
                 DispatchQueue.global(qos: .userInitiated).async {
                     let result = MusicScanner.scanFolder(musicDir)
                     DispatchQueue.main.async {
                         if result.totalSongs > 0 {
+                            _ = self.sourceManager.addFolder(musicDir)
+                            self.sendSourcesToJS()
                             self.sendLibraryToJS(result)
                         } else {
                             self.emitToJS(event: "noLocalMusicYet", payload: [:])
@@ -233,15 +278,50 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler
                     }
                 }
             }
-        case "openFolder":
+        case "openFolder", "addLocalFolder":
             openFolderPicker()
-        case "rescanFolder":
-            if let path = body["path"] as? String, !path.isEmpty {
-                scanAndSendFolder(URL(fileURLWithPath: path))
-            } else if let savedPath = UserDefaults.standard.string(forKey: savedFolderKey) {
-                scanAndSendFolder(URL(fileURLWithPath: savedPath))
+        case "rescanFolder", "rescanAll":
+            if !sourceManager.sources.isEmpty {
+                scanAllSources(reconnectSMB: true)
             } else {
                 openFolderPicker()
+            }
+        case "connectSMB":
+            let smbUrl = body["url"] as? String ?? ""
+            let username = body["username"] as? String
+            let password = body["password"] as? String
+            let subpath = body["subpath"] as? String
+            emitToJS(event: "smbConnecting", payload: ["url": smbUrl])
+            DispatchQueue.global(qos: .userInitiated).async {
+                let res = self.sourceManager.connectSMB(
+                    rawUrl: smbUrl,
+                    username: username,
+                    password: password,
+                    subpath: subpath
+                )
+                DispatchQueue.main.async {
+                    switch res {
+                    case .success(let src):
+                        self.sendSourcesToJS()
+                        self.emitToJS(event: "smbConnectResult", payload: [
+                            "ok": true,
+                            "name": src.name,
+                            "path": src.path
+                        ])
+                        self.scanAllSources(reconnectSMB: false)
+                    case .failure(let err):
+                        self.emitToJS(event: "smbConnectResult", payload: [
+                            "ok": false,
+                            "message": err.localizedDescription
+                        ])
+                    }
+                }
+            }
+        case "removeSource":
+            if let id = body["id"] as? String {
+                sourceManager.removeSource(id: id)
+                sendSourcesToJS()
+                scanAllSources(reconnectSMB: false)
             }
         case "playTrack":
             if let path = body["path"] as? String,
